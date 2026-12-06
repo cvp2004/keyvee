@@ -1,0 +1,18 @@
+# Binaries
+/bin/
+*.exe
+*.test
+*.out
+
+# Coverage / profiles
+coverage.*
+*.pprof
+
+# Node data dirs from local runs
+/data/
+*.wal
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

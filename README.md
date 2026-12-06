@@ -1,0 +1,49 @@
+# keyvee
+
+A distributed, linearizable key-value store built on a from-scratch implementation of the
+[Raft consensus algorithm](https://raft.github.io/raft.pdf), written in Go as a learning project.
+
+## Evolution
+
+| Stage | Milestone | Status |
+|-------|-----------|--------|
+| 🥚 Egg | Single-node KV server (`Get` / `Put` / `Delete`) over the network | ⬜ |
+| 1 | Raft leader election | ⬜ |
+| 2 | Log replication & commit | ⬜ |
+| 3 | Persistence: WAL, snapshots, crash recovery | ⬜ |
+| 4 | Linearizable clients: dedup, leader redirect, read-index reads | ⬜ |
+| 5 | Fault-injection harness: drops, delays, reordering, partitions, crashes | ⬜ |
+| ✨ | Stretch: membership changes, sharding across multiple Raft groups, metrics | ⬜ |
+
+## Layout
+
+```
+cmd/keyveed/        server daemon
+cmd/keyvee/         CLI client
+internal/kv/        state machine (the key-value map)
+internal/raft/      consensus: elections, replication, snapshots
+internal/storage/   write-ahead log and snapshot persistence
+internal/transport/ RPC between nodes and clients
+```
+
+## CLI (planned)
+
+```
+keyvee catch <key> <value>   # put
+keyvee dex <key>             # get
+keyvee release <key>         # delete
+keyvee faint <node>          # kill a node (testing)
+keyvee battle                # run a fault-injection scenario
+```
+
+## Development
+
+```
+go build ./...
+go test -race ./...
+go vet ./...
+```
+
+## License
+
+[MIT](LICENSE)
