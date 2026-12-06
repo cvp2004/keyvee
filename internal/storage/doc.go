@@ -1,3 +1,3 @@
-// Package storage provides durable persistence for Raft state: the write-ahead
-// log, hard state (term, vote) and snapshots.
+// Package storage provides durable persistence for a node: the write-ahead log
+// and snapshots.
 package storage

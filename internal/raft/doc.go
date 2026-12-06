@@ -1,3 +1,3 @@
 // Package raft implements the Raft consensus algorithm: leader election,
-// log replication, persistence hooks and snapshots.
+// log replication, and snapshotting.
 package raft

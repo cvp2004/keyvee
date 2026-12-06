@@ -1,8 +1,19 @@
 // Command keyveed runs a keyvee server node.
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"os"
+)
 
 func main() {
-	fmt.Println("keyveed: a wild server appeared! (not implemented yet)")
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "keyveed:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	fmt.Println("keyveed: not implemented yet")
+	return nil
 }

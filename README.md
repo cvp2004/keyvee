@@ -18,8 +18,11 @@ A distributed, linearizable key-value store built on a from-scratch implementati
 ## Layout
 
 ```
+api/                wire contract shared by server and clients
+client/             public Go client (the CLI uses this, never internal/)
 cmd/keyveed/        server daemon
 cmd/keyvee/         CLI client
+internal/server/    assembles a node from config; lifecycle and shutdown
 internal/kv/        state machine (the key-value map)
 internal/raft/      consensus: elections, replication, snapshots
 internal/storage/   write-ahead log and snapshot persistence

@@ -1,3 +1,2 @@
-// Package transport carries RPCs between cluster nodes and between clients and
-// the cluster.
+// Package transport carries RPCs between nodes and between clients and nodes.
 package transport
