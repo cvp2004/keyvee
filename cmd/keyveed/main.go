@@ -14,6 +14,7 @@ func main() {
 }
 
 func run() error {
+	// TODO(egg): parse flags into a server config, then build and run internal/server.
 	fmt.Println("keyveed: not implemented yet")
 	return nil
 }
