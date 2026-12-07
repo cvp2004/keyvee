@@ -32,7 +32,10 @@ docs/               design documents
 
 ## Docs
 
+- [Architecture](docs/ARCHITECTURE.md): components, dependency rules, request flow, invariants
+- [Code standards](docs/CODE_STANDARDS.md): naming, comments, clean code, SOLID, errors, concurrency, tests, review checklist
 - [API: data model and wire format](docs/api.md): keys, values, RPC-style JSON-over-HTTP endpoints, error codes, Go client API
+- `CLAUDE.md` (root and per package): working rules for AI assistants and contributors
 
 ## CLI
 

@@ -1,0 +1,107 @@
+# Architecture
+
+keyvee is a distributed, linearizable key-value store. A cluster of `keyveed` nodes keeps identical copies of a key → bytes map by agreeing on an ordered log of writes using Raft. Clients talk to the cluster through the `client` package or the `keyvee` CLI.
+
+Status markers: ✅ implemented · 🧩 interface/stub only · ⬜ planned.
+
+---
+
+## 1. Components
+
+| Package | Responsibility | Status |
+|---|---|---|
+| `api/` | Client–server wire contract: request/response types, error codes, limits, `api.KV` service interface | ✅ |
+| `client/` | Public Go client: sends RPCs, retries, follows the leader, maps error codes to Go errors | 🧩 |
+| `cmd/keyvee/` | CLI: parses arguments, calls `client`, prints results | ✅ (client calls stubbed) |
+| `cmd/keyveed/` | Server binary: parses flags, starts `internal/server`, handles signals | 🧩 |
+| `internal/server/` | Composition root: builds and connects every component; implements `api.KV`; owns the node's lifecycle | ⬜ |
+| `internal/kv/` | State machine: the in-memory map that applies committed commands | ⬜ |
+| `internal/raft/` | Consensus: leader election, log replication, commit, snapshots | ⬜ |
+| `internal/storage/` | Durability: write-ahead log and snapshot files | ⬜ |
+| `internal/transport/` | Networking: HTTP handlers for client RPCs and peer RPCs between nodes | ⬜ |
+
+Package-level rules live in each directory's `CLAUDE.md`.
+
+---
+
+## 2. Dependency rules
+
+Arrows mean "imports". **Any import not shown here is forbidden.** All packages may import the standard library.
+
+```mermaid
+flowchart LR
+    keyvee[cmd/keyvee] --> client
+    client --> api
+    keyveed[cmd/keyveed] --> server[internal/server]
+    server --> api
+    server --> kv[internal/kv]
+    server --> raft[internal/raft]
+    server --> storage[internal/storage]
+    server --> transport[internal/transport]
+    transport --> api
+    transport --> raft
+```
+
+| Package | May import (within the module) |
+|---|---|
+| `api` | nothing |
+| `client` | `api` |
+| `cmd/keyvee` | `client` |
+| `cmd/keyveed` | `internal/server` |
+| `internal/server` | `api`, `internal/kv`, `internal/raft`, `internal/storage`, `internal/transport` |
+| `internal/transport` | `api`, `internal/raft` (message types only) |
+| `internal/raft` | nothing |
+| `internal/kv` | nothing |
+| `internal/storage` | nothing |
+
+Why it's shaped this way:
+- **`raft`, `kv` and `storage` import nothing from the module.** Each declares the interfaces it needs (e.g. raft's log storage and message sender), and `internal/server` passes in the implementations. The core logic can therefore be tested alone, with fakes and a simulated network.
+- **`transport` depends on `api.KV`, not on `internal/server`.** That avoids an import cycle, because `server` imports `transport`.
+- **The client side (`client`, `cmd/keyvee`) never touches `internal/`.** The Go compiler enforces this for outside code. For in-repo code, this rule does.
+
+---
+
+## 3. Request flow
+
+### Egg stage (single node, no Raft)
+
+```
+keyvee catch x 5
+  → client.Put                         client/
+  → POST /v1/Put {"key","value"}       wire format: docs/api.md
+  → transport handler decodes          internal/transport
+  → api.KV.Put                         implemented by internal/server
+  → kv.Store applies the write         internal/kv
+  ← 200 {}
+```
+
+### With Raft (stage 2 onward)
+
+```
+transport → server.Put
+  → raft.Propose(command)              leader only; followers return NOT_LEADER + leader hint
+  → append to WAL (storage) and replicate to followers (transport peer RPCs)
+  → committed once a majority has persisted it
+  → applied to kv.Store in log order on every node
+  ← reply to the client after the leader applies it
+```
+
+---
+
+## 4. Key invariants
+
+- **The state machine is deterministic.** Applying the same log to `kv.Store` on any node gives the same state, so `Apply` uses no clocks, randomness, I/O or map iteration order.
+- **Durable before acknowledged.** A node doesn't acknowledge a log entry or a vote until it's fsynced (stage 3).
+- **Only committed entries are applied, in index order, exactly once per node.**
+- **Writes are applied exactly once per client request** across retries, using `client_id` + `seq` (stage 4).
+- **The wire contract only changes compatibly.** Breaking changes go to `/v2` (see `docs/api.md`).
+
+---
+
+## 5. Decisions
+
+| Topic | Decision | Record |
+|---|---|---|
+| Data model and wire format | Key `string` → value `[]byte`; RPC-style `POST /v1/<Method>` with JSON | [`docs/api.md`](api.md) |
+| Consensus | Raft written from scratch, following the paper's Figure 2 | [README](../README.md) |
+| Dependencies | Standard library only, unless the owner approves an exception | [`docs/CODE_STANDARDS.md`](CODE_STANDARDS.md) §8 |
