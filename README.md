@@ -34,12 +34,20 @@ docs/               design documents
 
 - [API: data model and wire format](docs/api.md): keys, values, RPC-style JSON-over-HTTP endpoints, error codes, Go client API
 
-## CLI (planned)
+## CLI
 
 ```
+keyvee [-endpoints host:port,...] [-timeout 5s] <command> [args]
+
 keyvee catch <key> <value>   # put
 keyvee dex <key>             # get
 keyvee release <key>         # delete
+keyvee help                  # list commands and flags
+```
+
+Planned (stage 5):
+
+```
 keyvee faint <node>          # kill a node (testing)
 keyvee battle                # run a fault-injection scenario
 ```
