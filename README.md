@@ -27,7 +27,12 @@ internal/kv/        state machine (the key-value map)
 internal/raft/      consensus: elections, replication, snapshots
 internal/storage/   write-ahead log and snapshot persistence
 internal/transport/ RPC between nodes and clients
+docs/               design documents
 ```
+
+## Docs
+
+- [API: data model and wire format](docs/api.md): keys, values, RPC-style JSON-over-HTTP endpoints, error codes, Go client API
 
 ## CLI (planned)
 
