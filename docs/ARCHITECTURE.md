@@ -26,7 +26,7 @@ Package-level rules live in each directory's `CLAUDE.md`.
 
 ## 2. Dependency rules
 
-Arrows mean "imports". **Any import not shown here is forbidden.** All packages may import the standard library.
+Arrows mean "imports". **Any import not shown here is forbidden.** All packages may import the standard library. `depguard` in `.golangci.yml` enforces this table, so change both together.
 
 ```mermaid
 flowchart LR

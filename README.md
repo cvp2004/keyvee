@@ -58,9 +58,16 @@ keyvee battle                # run a fault-injection scenario
 ## Development
 
 ```
+golangci-lint run ./...      # lint + format (config: .golangci.yml)
+bash scripts/check-todos.sh  # TODO format
 go build ./...
 go test -race ./...
-go vet ./...
+```
+
+Install the linter (version pinned to match CI):
+
+```
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 ```
 
 ## License

@@ -6,13 +6,19 @@ on:
   pull_request:
 
 jobs:
-  test:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go vet ./...
+      # Lint and format checks; rules in .golangci.yml.
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          # Build with this repo's Go so the linter understands its language version.
+          install-mode: goinstall
+      - run: bash scripts/check-todos.sh
       - run: go build ./...
       - run: go test -race ./...

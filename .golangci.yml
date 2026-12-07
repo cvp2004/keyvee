@@ -1,0 +1,208 @@
+# golangci-lint v2 configuration: enforces docs/CODE_STANDARDS.md.
+# Section references (§) point to that document.
+version: "2"
+
+run:
+  tests: true
+
+linters:
+  default: none
+  enable:
+    # Correctness.
+    - govet
+    - staticcheck
+    - errcheck
+    - ineffassign
+    - unused
+    - bodyclose
+    - noctx
+    # Comments (§2).
+    - revive
+    - godot
+    - misspell
+    - dupword
+    # Clean code (§3).
+    - funlen
+    - gocognit
+    - nakedret
+    - predeclared
+    - usestdlibvars
+    # Errors (§5).
+    - errorlint
+    # Tests (§7).
+    - thelper
+    - forbidigo
+    # Dependencies and architecture (§8, docs/ARCHITECTURE.md §2).
+    - depguard
+    # Suppressions must name a linter and explain why.
+    - nolintlint
+
+  settings:
+    revive:
+      rules:
+        # §2.1, §2.2: doc comments on exported identifiers, starting with the name.
+        - name: exported
+        - name: package-comments
+        # §1: naming.
+        - name: var-naming
+        - name: receiver-naming
+        - name: error-naming
+        - name: error-strings
+        - name: time-naming
+        - name: confusing-naming
+        - name: redefines-builtin-id
+        - name: import-shadowing
+        # §3: functions.
+        - name: flag-parameter
+        - name: argument-limit
+          arguments: [4]
+        - name: function-result-limit
+          arguments: [3]
+        - name: max-control-nesting
+          arguments: [3]
+        - name: confusing-results
+        - name: early-return
+        - name: indent-error-flow
+        - name: superfluous-else
+        - name: unnecessary-stmt
+        - name: if-return
+        - name: unreachable-code
+        - name: empty-block
+        - name: deep-exit
+        - name: unexported-return
+        - name: use-any
+        # Context and errors.
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: error-return
+        - name: errorf
+        # Concurrency (§6).
+        - name: waitgroup-by-value
+        - name: atomic
+        - name: datarace
+        - name: defer
+        # Hygiene.
+        - name: comment-spacings
+        - name: blank-imports
+        - name: dot-imports
+        - name: struct-tag
+        - name: modifies-value-receiver
+        - name: unconditional-recursion
+        - name: identical-branches
+        - name: redundant-import-alias
+
+    godot:
+      scope: declarations
+      capital: true
+
+    funlen:
+      # §3: aim for <= 40 lines; this is the hard limit.
+      lines: 60
+      statements: 40
+      ignore-comments: true
+
+    gocognit:
+      min-complexity: 15
+
+    nakedret:
+      max-func-lines: 5
+
+    errcheck:
+      # Writes to stdout/stderr in the CLI are best-effort.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+
+    forbidigo:
+      forbid:
+        - pattern: ^time\.Sleep$
+          msg: "§6/§7: synchronize with channels, WaitGroups or injected timers, not sleeps"
+        - pattern: ^(fmt\.Print(f|ln)?|print|println)$
+          msg: "libraries must not print; return values or errors (commands write to an injected io.Writer)"
+      analyze-types: true
+
+    depguard:
+      # Mirrors the allowed-imports table in docs/ARCHITECTURE.md §2.
+      # strict = only the listed packages may be imported; $gostd = standard library.
+      rules:
+        api:
+          list-mode: strict
+          files: ["**/api/**"]
+          allow: [$gostd]
+        client:
+          list-mode: strict
+          files: ["**/client/**"]
+          allow:
+            - $gostd
+            - github.com/cvp2004/keyvee/api
+        cmd-keyvee:
+          list-mode: strict
+          files: ["**/cmd/keyvee/**"]
+          allow:
+            - $gostd
+            - github.com/cvp2004/keyvee/client
+        cmd-keyveed:
+          list-mode: strict
+          files: ["**/cmd/keyveed/**"]
+          allow:
+            - $gostd
+            - github.com/cvp2004/keyvee/internal/server
+        server:
+          list-mode: strict
+          files: ["**/internal/server/**"]
+          allow:
+            - $gostd
+            - github.com/cvp2004/keyvee/api
+            - github.com/cvp2004/keyvee/internal/kv
+            - github.com/cvp2004/keyvee/internal/raft
+            - github.com/cvp2004/keyvee/internal/storage
+            - github.com/cvp2004/keyvee/internal/transport
+        transport:
+          list-mode: strict
+          files: ["**/internal/transport/**"]
+          allow:
+            - $gostd
+            - github.com/cvp2004/keyvee/api
+            - github.com/cvp2004/keyvee/internal/raft
+        core:
+          list-mode: strict
+          files:
+            - "**/internal/kv/**"
+            - "**/internal/raft/**"
+            - "**/internal/storage/**"
+          allow: [$gostd]
+
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+  exclusions:
+    rules:
+      # Long table-driven tests are fine.
+      - path: _test\.go
+        linters: [funlen, gocognit]
+      # Commands own the process: they may print and exit.
+      - path: ^cmd/
+        linters: [forbidigo]
+        text: fmt\.Print
+      # Sleeping is allowed outside tests (e.g. client retry back-off).
+      - path-except: _test\.go
+        linters: [forbidigo]
+        text: time\.Sleep
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      # §8: imports grouped as standard library, then this module.
+      local-prefixes:
+        - github.com/cvp2004/keyvee
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  # Show every issue, even when several share one line.
+  uniq-by-line: false

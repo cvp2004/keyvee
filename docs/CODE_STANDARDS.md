@@ -89,7 +89,7 @@ A TODO without a stage or a concrete action is not allowed. Finish the work or r
 
 ## 3. Functions and types (clean code)
 
-- **One job per function.** If the name needs "and", split it. Aim for ≤ 40 lines.
+- **One job per function.** If the name needs "and", split it. Aim for ≤ 40 lines; the lint limit is 60 lines / 40 statements (tests exempt), with cognitive complexity ≤ 15.
 - **Guard clauses first:** handle errors and edge cases early and return, so the main logic isn't nested. Avoid nesting deeper than 3 levels.
 - **≤ 4 parameters.** Beyond that, take a config or options struct.
 - **No boolean flag parameters** that switch behaviour: `Write(data, true)` is unreadable, so write two functions or use a named type.
@@ -152,7 +152,7 @@ A TODO without a stage or a concrete action is not allowed. Finish the work or r
 ## 8. Formatting and dependencies
 
 - `gofmt` output is the only accepted style. Imports are grouped as: standard library, a blank line, then this module.
-- **Standard library only.** A new third-party dependency needs the owner's explicit approval and a note in `docs/ARCHITECTURE.md`.
+- **Standard library only.** A new third-party dependency needs the owner's explicit approval and a note in `docs/ARCHITECTURE.md`. Development tools that aren't imported (e.g. `golangci-lint`) are exempt but pinned to one version.
 
 ---
 
@@ -160,7 +160,7 @@ A TODO without a stage or a concrete action is not allowed. Finish the work or r
 
 A change is ready when every box is ticked:
 
-- [ ] `gofmt -l .` prints nothing; `go vet ./...` and `go test ./...` pass
+- [ ] `golangci-lint run ./...` reports 0 issues; `bash scripts/check-todos.sh` and `go test ./...` pass
 - [ ] New behaviour has tests; bug fixes have a test that fails without the fix
 - [ ] Every exported identifier has a doc comment that starts with its name and states the contract
 - [ ] No comment restates code; no commented-out code; TODOs use `TODO(<stage>)`
@@ -169,3 +169,29 @@ A change is ready when every box is ticked:
 - [ ] Every goroutine can be stopped; shared fields document their lock
 - [ ] Errors are wrapped with context and handled once
 - [ ] Docs updated in the same change if a package's responsibility, boundaries, invariants or the wire contract changed
+
+---
+
+## 10. What is enforced automatically
+
+`golangci-lint run ./...` (config: `.golangci.yml`) and `scripts/check-todos.sh` run in CI. Everything not listed here is the reviewer's job.
+
+| Rule | Checked by |
+|---|---|
+| §1 Naming: initialisms, receivers, error names, getters, stutter, unit-suffixed durations, shadowed builtins/imports | `revive`, `staticcheck`, `predeclared` |
+| §2 Doc comment on every exported identifier, starting with its name; package comment present | `revive` (`exported`, `package-comments`) |
+| §2 Comments are full sentences: capitalized, ending in a period | `godot` |
+| §2 Spelling, repeated words | `misspell`, `dupword` |
+| §2.4 TODO format | `scripts/check-todos.sh` |
+| §3 Function length, complexity, nesting ≤ 3, ≤ 4 parameters, ≤ 3 results, no boolean flag parameters, no naked returns, early returns | `funlen`, `gocognit`, `revive`, `nakedret` |
+| §3 `os.Exit` only in `main` | `revive` (`deep-exit`) |
+| §5 `errors.Is`/`errors.As` and `%w` instead of `==` and `%v` | `errorlint` |
+| §5 Unchecked errors | `errcheck` |
+| §6 Common concurrency mistakes (copied WaitGroups, non-atomic use) | `revive`, `govet` |
+| §7 No `time.Sleep` in tests; test helpers call `t.Helper()` | `forbidigo`, `thelper` |
+| §8 Formatting and import grouping | `gofmt`, `goimports` |
+| §8 / Architecture §2 Allowed imports per package; no third-party imports | `depguard` |
+| Libraries don't print to stdout | `forbidigo` |
+| `//nolint` must name the linter and give a reason | `nolintlint` |
+
+Not automated (review only): whether a comment explains *why*, comment length and precision, SOLID design, lock documentation, goroutine shutdown.
