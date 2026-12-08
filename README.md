@@ -7,13 +7,15 @@ A distributed, linearizable key-value store built on a from-scratch implementati
 
 | Stage | Milestone | Status |
 |-------|-----------|--------|
-| 🥚 Egg | Single-node KV server (`Get` / `Put` / `Delete`) over the network | ⬜ |
+| 🥚 Egg | Single-node KV server (`Get` / `Put` / `Delete`) over the network | 🚧 |
 | 1 | Raft leader election | ⬜ |
 | 2 | Log replication & commit | ⬜ |
 | 3 | Persistence: WAL, snapshots, crash recovery | ⬜ |
 | 4 | Linearizable clients: dedup, leader redirect, read-index reads | ⬜ |
 | 5 | Fault-injection harness: drops, delays, reordering, partitions, crashes | ⬜ |
 | ✨ | Stretch: membership changes, sharding across multiple Raft groups, metrics | ⬜ |
+
+⬜ not started · 🚧 in progress · ✅ done. Egg progress: wire contract (`api/`) and CLI done; client calls stubbed; store, server and transport not started.
 
 ## Layout
 
@@ -28,7 +30,10 @@ internal/raft/      consensus: elections, replication, snapshots
 internal/storage/   write-ahead log and snapshot persistence
 internal/transport/ RPC between nodes and clients
 docs/               design documents
+scripts/            development checks
 ```
+
+Every package directory has a `CLAUDE.md` with its responsibility, allowed imports and rules.
 
 ## Docs
 
@@ -69,6 +74,12 @@ Install the linter (version pinned to match CI):
 ```
 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 ```
+
+Installed tools land in `$(go env GOPATH)/bin`; add it to `PATH`. `go test -race` needs cgo and a 64-bit C compiler; CI always runs it.
+
+## Contributing
+
+Read [`docs/CODE_STANDARDS.md`](docs/CODE_STANDARDS.md) and the `CLAUDE.md` of the package you are changing. A change is done when the commands under Development pass and the docs it affects are updated in the same change. Commits follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat(cli): ...`, `docs: ...`) and each one builds and passes tests on its own.
 
 ## License
 
