@@ -50,6 +50,8 @@ type core struct {
 	matchIndex map[string]uint64
 	acks       map[string]uint64 // highest ReadIndex round each peer echoed
 	readRound  uint64            // current ReadIndex round (read.go)
+	// recentlyActive marks peers that replied since the last checkQuorum.
+	recentlyActive map[string]bool
 
 	msgs []Message // outbox: to be sent by the caller
 
@@ -106,20 +108,53 @@ func (c *core) tick() {
 		return
 	}
 	if c.role == Leader {
-		for p, ticks := range c.snapshotInFlight {
-			c.snapshotInFlight[p] = max(ticks-1, 0)
-		}
-		c.heartbeatElapsed++
-		if c.heartbeatElapsed >= c.heartbeatTicks {
-			c.heartbeatElapsed = 0
-			c.broadcastAppend()
-		}
+		c.tickLeader()
 		return
 	}
 	c.electionElapsed++
 	if c.electionElapsed >= c.electionTimeout {
 		c.campaign()
 	}
+}
+
+// tickLeader sends heartbeats and, once per election timeout, checks that
+// a majority is still reachable.
+func (c *core) tickLeader() {
+	for p, ticks := range c.snapshotInFlight {
+		c.snapshotInFlight[p] = max(ticks-1, 0)
+	}
+	c.electionElapsed++
+	if c.electionElapsed >= c.electionTicks {
+		c.electionElapsed = 0
+		if !c.checkQuorum() {
+			return
+		}
+	}
+	c.heartbeatElapsed++
+	if c.heartbeatElapsed >= c.heartbeatTicks {
+		c.heartbeatElapsed = 0
+		c.broadcastAppend()
+	}
+}
+
+// checkQuorum steps down if fewer than a majority of nodes replied during the
+// last election timeout (dissertation §6.2). A leader cut off from the
+// majority then stops accepting requests it can't complete, and clients move
+// on at once. It reports whether this node is still leader.
+func (c *core) checkQuorum() bool {
+	active := 1
+	for _, p := range c.peers {
+		if c.recentlyActive[p] {
+			active++
+		}
+	}
+	clear(c.recentlyActive)
+	if active >= c.quorum() {
+		return true
+	}
+	c.logger.Info("stepping down: no quorum", "term", c.currentTerm)
+	c.becomeFollower(c.currentTerm, "")
+	return false
 }
 
 // step processes one message from a peer.
@@ -187,6 +222,8 @@ func (c *core) becomeLeader() {
 	c.matchIndex = map[string]uint64{}
 	c.acks = map[string]uint64{}
 	c.snapshotInFlight = map[string]int{}
+	c.recentlyActive = map[string]bool{}
+	c.electionElapsed = 0
 	for _, p := range c.peers {
 		c.nextIndex[p] = c.log.lastIndex() + 1
 		c.matchIndex[p] = 0

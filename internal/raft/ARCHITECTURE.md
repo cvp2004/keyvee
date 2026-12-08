@@ -58,8 +58,12 @@ If `save` fails, nothing is sent and `Run` returns the error. Raft's safety depe
 
 Any AppendEntries reply in the current term counts as an ack, including a rejection.
 
+## Check-quorum
+
+Once per election timeout, a leader counts the peers that replied since the last check. With fewer than a majority, itself included, it steps down (dissertation §6.2). Without this, a leader cut off from the majority would keep accepting writes that can never commit, and clients would only learn by timing out.
+
 ## Known limits
 
-- **No pre-vote or leader lease.** A node that rejoins after a partition with a higher term forces one extra election.
+- **No pre-vote.** A node that rejoins after a partition with a higher term forces one extra election. Check-quorum doesn't prevent that; pre-vote would.
 - **Fixed membership.** The node set is fixed at startup.
 - **Snapshots travel in one message.** That's fine for this project's sizes; there is no chunking.

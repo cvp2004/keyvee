@@ -1,7 +1,7 @@
 # internal/raft/
 
 **Responsibility:** Raft consensus, written from scratch: leader election, log replication, commit, persistence, snapshots, ReadIndex reads.
-**Status:** ✅ all of the above. Not built: membership changes, pre-vote.
+**Status:** ✅ all of the above, plus check-quorum. Not built: membership changes, pre-vote.
 **May import:** standard library only.
 **Spec:** the Raft paper, especially Figure 2, and §6.4 of Ongaro's dissertation (ReadIndex). When code and paper disagree, the code is wrong unless a comment explains why.
 **Design:** [`ARCHITECTURE.md`](ARCHITECTURE.md): files, core vs Node, persistence order, snapshots, ReadIndex.

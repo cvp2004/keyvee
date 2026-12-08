@@ -80,3 +80,14 @@ func TestElectionsSurviveDropsAndDelays(t *testing.T) {
 		}
 	}
 }
+
+func TestIsolatedLeaderStepsDown(t *testing.T) {
+	s := newSim(t, 3, 9)
+	s.run(electionWindow)
+	old := s.leaderAmong(s.ids...)
+	s.partition([]string{old}, s.others(old))
+	s.run(3 * testElectionTicks)
+	if s.nodes[old].role == Leader {
+		t.Fatalf("leader %s kept leading for %d ticks without a quorum", old, 3*testElectionTicks)
+	}
+}

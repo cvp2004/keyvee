@@ -90,6 +90,7 @@ func (c *core) handleAppendReply(m Message) {
 	p := m.From
 	// Any reply in our term, even a rejection, shows p accepted us as leader.
 	c.recordAck(p, m.Round)
+	c.recentlyActive[p] = true
 	delete(c.snapshotInFlight, p)
 	if !m.Success {
 		// Only move backwards: a stale reject must not undo progress.
