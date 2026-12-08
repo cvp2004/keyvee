@@ -1,0 +1,65 @@
+package raft
+
+// Role is a node's role in its current term (§5.1).
+type Role uint8
+
+// Roles a node moves between.
+const (
+	Follower Role = iota
+	Candidate
+	Leader
+)
+
+// String returns the role's name, e.g. "leader".
+func (r Role) String() string {
+	switch r {
+	case Follower:
+		return "follower"
+	case Candidate:
+		return "candidate"
+	case Leader:
+		return "leader"
+	default:
+		return "unknown"
+	}
+}
+
+// MessageType identifies a Raft RPC or its reply.
+type MessageType uint8
+
+// Message types. Each RPC in the paper becomes a request message and a
+// reply message, sent one way each.
+const (
+	MsgRequestVote MessageType = iota + 1
+	MsgRequestVoteReply
+	MsgAppendEntries
+	MsgAppendEntriesReply
+)
+
+// Entry is one log entry. An entry with empty Data is a no-op.
+type Entry struct {
+	Index uint64 `json:"index"`
+	Term  uint64 `json:"term"`
+	Data  []byte `json:"data,omitempty"`
+}
+
+// Message is a Raft RPC request or reply. Fields that Type doesn't use are
+// zero. Names follow Figure 2 of the paper.
+type Message struct {
+	Type MessageType `json:"type"`
+	From string      `json:"from"`
+	To   string      `json:"to"`
+	Term uint64      `json:"term"`
+
+	// RequestVote (§5.2, §5.4.1).
+	LastLogIndex uint64 `json:"last_log_index,omitempty"`
+	LastLogTerm  uint64 `json:"last_log_term,omitempty"`
+	VoteGranted  bool   `json:"vote_granted,omitempty"`
+
+	// AppendEntries (§5.3).
+	PrevLogIndex uint64  `json:"prev_log_index,omitempty"`
+	PrevLogTerm  uint64  `json:"prev_log_term,omitempty"`
+	Entries      []Entry `json:"entries,omitempty"`
+	LeaderCommit uint64  `json:"leader_commit,omitempty"`
+	Success      bool    `json:"success,omitempty"`
+}

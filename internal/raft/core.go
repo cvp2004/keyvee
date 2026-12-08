@@ -1,0 +1,167 @@
+package raft
+
+import (
+	"log/slog"
+	"math/rand/v2"
+)
+
+// coreConfig configures a core.
+type coreConfig struct {
+	id             string
+	peers          []string // IDs of the other nodes
+	electionTicks  int      // minimum election timeout; the actual one is randomized up to 2x
+	heartbeatTicks int
+	rand           *rand.Rand
+	logger         *slog.Logger
+}
+
+// core is the Raft state machine for one node. It is deterministic and
+// single-threaded: callers feed it ticks and messages, and collect the
+// messages it wants sent from msgs. It does no I/O and starts no goroutines,
+// so tests can run whole clusters step by step.
+type core struct {
+	id     string
+	peers  []string
+	rand   *rand.Rand
+	logger *slog.Logger
+
+	electionTicks  int
+	heartbeatTicks int
+
+	// Persistent state (Figure 2).
+	currentTerm uint64
+	votedFor    string
+	log         *raftLog
+
+	// Volatile state.
+	role             Role
+	leader           string // ID of the leader of currentTerm, or "" if unknown
+	electionElapsed  int
+	electionTimeout  int // randomized in [electionTicks, 2*electionTicks)
+	heartbeatElapsed int
+	votes            map[string]bool // candidate only: who granted us a vote
+
+	msgs []Message // outbox: to be sent by the caller
+}
+
+func newCore(cfg coreConfig) *core {
+	c := &core{
+		id:             cfg.id,
+		peers:          cfg.peers,
+		rand:           cfg.rand,
+		logger:         cfg.logger,
+		electionTicks:  cfg.electionTicks,
+		heartbeatTicks: cfg.heartbeatTicks,
+		log:            newLog(),
+	}
+	c.resetElectionTimer()
+	return c
+}
+
+// tick advances the logical clock by one tick.
+func (c *core) tick() {
+	if c.role == Leader {
+		c.heartbeatElapsed++
+		if c.heartbeatElapsed >= c.heartbeatTicks {
+			c.heartbeatElapsed = 0
+			c.broadcastAppend()
+		}
+		return
+	}
+	c.electionElapsed++
+	if c.electionElapsed >= c.electionTimeout {
+		c.campaign()
+	}
+}
+
+// step processes one message from a peer.
+func (c *core) step(m Message) {
+	if !c.isPeer(m.From) {
+		return
+	}
+	if m.Term > c.currentTerm {
+		// §5.1: a higher term always wins. Only an AppendEntries names the leader.
+		leader := ""
+		if m.Type == MsgAppendEntries {
+			leader = m.From
+		}
+		c.becomeFollower(m.Term, leader)
+	}
+	if m.Term < c.currentTerm {
+		c.rejectStale(m)
+		return
+	}
+	switch m.Type {
+	case MsgRequestVote:
+		c.handleRequestVote(m)
+	case MsgRequestVoteReply:
+		c.handleVoteReply(m)
+	case MsgAppendEntries:
+		c.handleAppendEntries(m)
+	case MsgAppendEntriesReply:
+		c.handleAppendReply(m)
+	}
+}
+
+// rejectStale answers a request from an older term, so its sender learns
+// the current term and steps down (§5.1). Stale replies are dropped.
+func (c *core) rejectStale(m Message) {
+	switch m.Type {
+	case MsgRequestVote:
+		c.send(Message{Type: MsgRequestVoteReply, To: m.From})
+	case MsgAppendEntries:
+		c.send(Message{Type: MsgAppendEntriesReply, To: m.From})
+	}
+}
+
+func (c *core) becomeFollower(term uint64, leader string) {
+	if term > c.currentTerm {
+		c.currentTerm = term
+		c.votedFor = ""
+	}
+	if c.role != Follower {
+		c.logger.Info("became follower", "term", term)
+	}
+	c.role = Follower
+	c.leader = leader
+	c.resetElectionTimer()
+}
+
+func (c *core) becomeLeader() {
+	c.logger.Info("became leader", "term", c.currentTerm)
+	c.role = Leader
+	c.leader = c.id
+	c.heartbeatElapsed = 0
+	c.broadcastAppend()
+}
+
+func (c *core) resetElectionTimer() {
+	c.electionElapsed = 0
+	c.electionTimeout = c.electionTicks + c.rand.IntN(c.electionTicks)
+}
+
+// send queues m for delivery, stamped with this node's ID and term.
+func (c *core) send(m Message) {
+	m.From = c.id
+	m.Term = c.currentTerm
+	c.msgs = append(c.msgs, m)
+}
+
+// takeMsgs returns and clears the outbox.
+func (c *core) takeMsgs() []Message {
+	msgs := c.msgs
+	c.msgs = nil
+	return msgs
+}
+
+func (c *core) isPeer(id string) bool {
+	for _, p := range c.peers {
+		if p == id {
+			return true
+		}
+	}
+	return false
+}
+
+// quorum is the number of nodes, this one included, that form a majority.
+func (c *core) quorum() int { return (len(c.peers)+1)/2 + 1 }
