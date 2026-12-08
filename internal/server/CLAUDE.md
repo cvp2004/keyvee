@@ -10,7 +10,9 @@
 |---|---|
 | `server.go` | `Config`, `New` (wires kv, raft, transport), `Run`, the `stateMachine` adapter |
 | `kv.go` | The `api.KV` methods; `apiError` maps raft and context errors to API codes |
-| `cluster_test.go` | `testCluster`: real Servers on loopback ports, with `kill` and a retrying `do` |
+| `cluster_test.go` | `testCluster`: real Servers on loopback ports; `kill`/`restart` while clients run; a retrying `do` |
+| `linearizability_test.go` | A Wing & Gong style linearizability checker for per-key register histories |
+| `chaos_test.go` | Concurrent clients + leader kills + whole-cluster restarts, history checked by the checker |
 
 ## Rules
 
