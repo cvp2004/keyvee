@@ -53,6 +53,21 @@ With that split, the test suite can run five `core`s in one goroutine over a **s
 
 **What we did.** Mark a snapshot as in flight for one election timeout. During that time the follower gets plain heartbeats, so it doesn't start an election, but no new copy of the snapshot. Any reply from the follower clears the mark.
 
+## Snapshots that stalled every write
+
+**Problem.** Snapshots were taken on the applier goroutine, the one that applies committed writes. Encoding the whole store as JSON takes time proportional to its size, about 50ms at 100,000 keys, and every write waiting to be applied, and every client waiting on it, sat out that pause. Encoding on another goroutine isn't enough on its own: the encoder would read the store while the applier changes it.
+
+**What we did.** We followed etcd: the store keeps its data in an ordered **B-tree with copy-on-write clones** (etcd uses `google/btree`; ours is written from scratch, since the project uses only the standard library). Snapshotting is now two steps:
+
+1. **Capture**, on the applier, between two applies: clone the tree in O(1) and copy the small session table. About 2µs at 100,000 keys.
+2. **Encode** the frozen clone on a separate goroutine while applying continues, then compact the log at the index that was captured.
+
+The clone works because each node records which tree owns it. Cloning gives both trees new owners, so every existing node becomes shared, and a tree copies a shared node the first time it changes it. Neither tree ever changes a node in place once the other can see it.
+
+**How we know it works.** A randomized test runs thousands of inserts and deletes against a plain map at B-tree degree 2, where every split, borrow and merge happens constantly, and checks the tree's invariants after each one. Another changes both a tree and its clone and checks that neither sees the other's changes. As a mutation test, turning copy-on-write off makes that test fail. A Raft test blocks a snapshot's encoding and checks that writes still apply.
+
+**What it doesn't fix.** Writing the encoded snapshot to disk still happens under the node's lock, like every other save. The ordered tree also makes range scans possible, but the API doesn't offer one yet.
+
 ## Windows
 
 The project was developed on Windows, which surfaced three behaviours that Linux-centric references don't mention:

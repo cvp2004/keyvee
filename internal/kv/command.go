@@ -56,7 +56,7 @@ func (s *Store) Apply(c Command) error {
 	if c.Op == OpPut {
 		s.set(c.Key, c.Value)
 	} else {
-		delete(s.data, c.Key)
+		s.data.delete(c.Key)
 	}
 	return nil
 }

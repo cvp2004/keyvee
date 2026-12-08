@@ -22,8 +22,12 @@ type Sender interface {
 type StateMachine interface {
 	// Apply applies one committed entry with non-empty Data.
 	Apply(e Entry) error
-	// Snapshot returns the state after every entry applied so far.
-	Snapshot() ([]byte, error)
+	// Snapshot captures the state after every entry applied so far and
+	// returns a function that encodes it. Node calls Snapshot between
+	// applies, so capturing must be cheap; it runs encode on another
+	// goroutine, concurrently with later Apply calls, so encode must not
+	// read state that Apply changes.
+	Snapshot() (encode func() ([]byte, error))
 	// Restore replaces the state with a snapshot.
 	Restore(data []byte) error
 }

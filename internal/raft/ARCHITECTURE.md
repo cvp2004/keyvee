@@ -44,7 +44,7 @@ If `save` fails, nothing is sent and `Run` returns the error. Raft's safety depe
 
 ## Snapshots
 
-- The applier takes one every `SnapshotThreshold` applied entries, between two applies, so it matches `applied` exactly.
+- The applier takes one every `SnapshotThreshold` applied entries in two phases. `StateMachine.Snapshot` captures the state between two applies, so it matches `applied` exactly; the encode function it returns runs on its own goroutine while applying continues. When it finishes, the applier compacts the log at the captured index (ignored if an `InstallSnapshot` has moved past it). At most one encode runs at a time; `runApplier` waits for it before returning.
 - A leader whose `nextIndex[p]` falls behind its log sends `InstallSnapshot`. While one is in flight (up to `electionTicks`), `p` gets plain heartbeats, so its timer keeps resetting without the snapshot being resent.
 - A follower keeps the entries after the snapshot if its log agrees at `lastIncludedIndex` (§7), and discards its log otherwise.
 - Proposals that a snapshot covers resolve with `ErrDropped`: the node can't tell whether they were applied.
@@ -67,6 +67,7 @@ Once per election timeout, a leader counts the peers that replied since the last
 - **No pre-vote.** A node that rejoins after a partition with a higher term forces one extra election. Check-quorum doesn't prevent that; pre-vote would.
 - **Fixed membership.** The node set is fixed at startup.
 - **Snapshots travel in one message.** That's fine for this project's sizes; there is no chunking.
+- **Saving a snapshot still holds `Node.mu`.** Encoding is off the applier, but the snapshot file write and WAL rewrite happen inside `Node.update`, like every other save.
 
 ## Fault-injection simulator (`sim_test.go`, `fault_test.go`)
 

@@ -52,7 +52,7 @@ flowchart TB
 | `internal/transport` | HTTP: client RPCs at `/v1/<Method>`, peer messages at `/raft/v1/Messages` |
 | `internal/server` | Wires everything together and implements the API |
 | `internal/raft` | Consensus: elections, replication, commit, snapshots, ReadIndex |
-| `internal/kv` | The state machine: a map from key to bytes, plus client sessions |
+| `internal/kv` | The state machine: an ordered map from key to bytes (a copy-on-write B-tree), plus client sessions |
 | `internal/storage` | The write-ahead log and the snapshot file on disk |
 
 `raft`, `kv` and `storage` import nothing from each other. Each declares small interfaces for what it needs, and `server` plugs in the real implementations. That's what lets the Raft logic be tested on its own in a simulator ([Testing](../testing.md)).

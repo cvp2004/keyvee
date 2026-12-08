@@ -77,6 +77,24 @@ Every Raft RPC is two separate messages (request, then reply), sent fire-and-for
 
 Needed both for commit safety (§5.4.2: a leader only counts replicas for its own term's entries) and for ReadIndex (a leader must have committed in its term before serving reads).
 
+## The state machine
+
+### An ordered, copy-on-write B-tree in memory
+
+| Option | Verdict |
+|---|---|
+| Go `map` (the original) | Fast, but unordered (no range scans), and a snapshot has to read the live map, so writes wait for the whole encode |
+| Sorted slice | Ordered, but inserts and deletes cost O(n) |
+| Immutable radix tree (Consul's `go-memdb`) | Free snapshots, but every write copies a whole path of nodes and allocates heavily |
+| On-disk engine: LSM (RocksDB, Pebble) or B+tree (bbolt) | Data larger than RAM, but a project of its own, and not standard library |
+| **In-memory B-tree with O(1) copy-on-write clones, as in etcd's index (`google/btree`)** | **Chosen**: O(log n) operations, ordered, and snapshots are captured in microseconds then encoded off the write path |
+
+Data still has to fit in memory; that's unchanged. The degree is 32, as in etcd: nodes hold 31 to 63 items.
+
+### Two-phase snapshots
+
+Raft's `StateMachine.Snapshot` returns an encode function instead of bytes. The state is captured between two applies, so it matches the applied index exactly, and the slow part runs concurrently with later applies. The snapshot's format didn't change, so existing snapshot files still load.
+
 ## Persistence
 
 ### One WAL file plus a snapshot file

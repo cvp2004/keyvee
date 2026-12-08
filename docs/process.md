@@ -56,4 +56,4 @@ The history is real. Every commit was made when the work was done, in the order 
 
 It demonstrates that, with clear standards and mechanical enforcement, an AI can build a non-trivial distributed system that is tested against faults, documented, and reviewable by a human who is still learning the language.
 
-It doesn't demonstrate production readiness. keyvee has no benchmarks, no security (no TLS, no auth), no membership changes, and has only been tested in the ways listed on the [Testing](testing.md) page. It is a well-tested learning project, and the docs try never to claim more than that.
+It doesn't demonstrate production readiness. keyvee has no end-to-end benchmarks, no security (no TLS, no auth), no membership changes, and has only been tested in the ways listed on the [Testing](testing.md) page. It is a well-tested learning project, and the docs try never to claim more than that.

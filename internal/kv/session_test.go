@@ -76,7 +76,7 @@ func TestWritesWithoutClientIDAlwaysApply(t *testing.T) {
 func TestSnapshotKeepsSessions(t *testing.T) {
 	src := New()
 	applyAll(t, src, put("x", "1", from{"c", 1, 1}), put("x", "2", from{"c", 2, 1}))
-	snap, err := src.Snapshot()
+	snap, err := src.Snapshot()()
 	if err != nil {
 		t.Fatal(err)
 	}

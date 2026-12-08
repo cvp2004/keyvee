@@ -40,3 +40,14 @@ func (s *session) forgetBelow(firstPending uint64) {
 	s.FirstPending = firstPending
 	maps.DeleteFunc(s.Applied, func(seq uint64, _ struct{}) bool { return seq < firstPending })
 }
+
+// clone returns a deep copy, for a snapshot to encode while ss keeps
+// changing. It costs one copy per client and per retained Seq, which stays
+// small because each client's set is trimmed below its FirstPending.
+func (ss sessions) clone() sessions {
+	out := make(sessions, len(ss))
+	for id, s := range ss {
+		out[id] = &session{FirstPending: s.FirstPending, Applied: maps.Clone(s.Applied)}
+	}
+	return out
+}

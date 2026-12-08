@@ -22,7 +22,7 @@ Status markers: ✅ implemented · 🧩 interface/stub only · ⬜ planned.
 | `cmd/keyvee/` | CLI: parses arguments, calls `client`, prints results | ✅ |
 | `cmd/keyveed/` | Server binary: parses flags, starts `internal/server`, handles signals | ✅ |
 | `internal/server/` | Composition root: builds and connects every component; implements `api.KV`; owns the node's lifecycle | ✅ |
-| `internal/kv/` | State machine: the in-memory map that applies committed commands | ✅ |
+| `internal/kv/` | State machine: an in-memory, ordered map (copy-on-write B-tree) that applies committed commands | ✅ |
 | `internal/raft/` | Consensus: leader election, log replication, commit, snapshots, ReadIndex | ✅ |
 | `internal/storage/` | Durability: write-ahead log and snapshot files | ✅ |
 | `internal/transport/` | Networking: HTTP handlers for client RPCs and peer RPCs between nodes | ✅ |

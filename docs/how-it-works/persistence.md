@@ -66,8 +66,11 @@ Refusing to start sounds harsh, but silently dropping a record from the middle o
 
 Without compaction, the log grows forever and restarts replay all of history. Every `SnapshotThreshold` applied entries (default 10,000), the applier:
 
-1. asks the key-value store for a **snapshot**: its whole state, plus client sessions, as JSON;
-2. hands it to Raft, which drops every log entry the snapshot covers.
+1. asks the key-value store to **capture** a snapshot, between two applies, so it reflects exactly the entries applied so far;
+2. **encodes** it (the whole state plus client sessions, as JSON) on a separate goroutine, while it carries on applying new entries;
+3. when encoding finishes, hands it to Raft, which drops every log entry the snapshot covers.
+
+Capturing is cheap because the store keeps its data in a **copy-on-write B-tree**, the same idea as the in-memory index in etcd. Cloning the tree takes constant time: the clone shares every node with the live tree, and the live tree copies a node only the first time a new write changes it. The encoder walks the frozen clone while writes go on. At 100,000 keys, capturing takes about 2 microseconds; encoding takes about 50 milliseconds, which writes used to wait for.
 
 On disk this happens in a crash-safe order:
 

@@ -12,11 +12,20 @@ type snapshot struct {
 	Sessions sessions          `json:"sessions"`
 }
 
-// Snapshot returns the store's whole state, encoded for Restore.
-func (s *Store) Snapshot() ([]byte, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return json.Marshal(snapshot{Data: s.data, Sessions: s.sessions})
+// Snapshot captures the store's whole state and returns a function that
+// encodes it for Restore. Capturing is cheap: the data tree is cloned in
+// O(1), copy-on-write, and only the small session table is copied. The
+// returned function may run on another goroutine while the store keeps
+// changing; it always encodes the state as it was when Snapshot returned.
+func (s *Store) Snapshot() func() ([]byte, error) {
+	s.mu.Lock() // clone gives the live tree a new owner, so it needs the write lock
+	data, sess := s.data.clone(), s.sessions.clone()
+	s.mu.Unlock()
+	return func() ([]byte, error) {
+		snap := snapshot{Data: make(map[string][]byte, data.len()), Sessions: sess}
+		data.ascend(func(k string, v []byte) { snap.Data[k] = v })
+		return json.Marshal(snap)
+	}
 }
 
 // Restore replaces the store's state with a Snapshot.
@@ -30,8 +39,12 @@ func (s *Store) Restore(data []byte) error {
 			sess.Applied = map[uint64]struct{}{}
 		}
 	}
+	t := newTree(storeDegree)
+	for k, v := range snap.Data {
+		t.set(k, v)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.data, s.sessions = snap.Data, snap.Sessions
+	s.data, s.sessions = t, snap.Sessions
 	return nil
 }

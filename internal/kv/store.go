@@ -9,24 +9,24 @@ import (
 // ErrNotFound is returned by Get when the key has no value.
 var ErrNotFound = errors.New("key not found")
 
-// Store is an in-memory key → bytes map. It is safe for concurrent use.
-// The zero value is not usable; call New.
+// Store is an in-memory, ordered key → bytes map. It is safe for concurrent
+// use. The zero value is not usable; call New.
 type Store struct {
 	mu       sync.RWMutex
-	data     map[string][]byte // guarded by mu
-	sessions sessions          // guarded by mu: dedup state for Apply
+	data     *tree    // guarded by mu; copy-on-write, so Snapshot can clone it cheaply
+	sessions sessions // guarded by mu: dedup state for Apply
 }
 
 // New returns an empty Store.
 func New() *Store {
-	return &Store{data: map[string][]byte{}, sessions: sessions{}}
+	return &Store{data: newTree(storeDegree), sessions: sessions{}}
 }
 
 // Get returns a copy of the value stored under key, or ErrNotFound.
 func (s *Store) Get(key string) ([]byte, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	v, ok := s.data[key]
+	v, ok := s.data.get(key)
 	if !ok {
 		return nil, ErrNotFound
 	}
@@ -44,7 +44,7 @@ func (s *Store) Put(key string, value []byte) {
 func (s *Store) Delete(key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.data, key)
+	s.data.delete(key)
 }
 
 // set stores a copy of value. Caller must hold s.mu.
@@ -55,5 +55,5 @@ func (s *Store) set(key string, value []byte) {
 	if v == nil {
 		v = []byte{}
 	}
-	s.data[key] = v
+	s.data.set(key, v)
 }

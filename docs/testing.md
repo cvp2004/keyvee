@@ -96,5 +96,5 @@ Being explicit about gaps:
 - **A crash between saving a snapshot and rewriting the WAL** is safe by construction (replay skips covered entries) but isn't injected at that exact point.
 - **Real disk failures** (fsync lying, bit rot) are simulated only by flipping bytes in files.
 - **Clock behaviour.** Nothing depends on synchronized clocks, but nothing tests skewed tick rates between nodes either.
-- **Performance.** There are no benchmarks; the design favours clarity over throughput.
+- **Performance.** Only the key-value store has micro-benchmarks (`go test ./internal/kv -bench .`: snapshot capture vs encode, and `Get`). There are no end-to-end throughput or latency benchmarks; the design favours clarity over speed.
 - **The race detector** runs only in CI: the development machine has no 64-bit C compiler for cgo.

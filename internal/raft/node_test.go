@@ -40,10 +40,11 @@ type recorder struct {
 	data []string // guarded by mu
 }
 
-func (r *recorder) Snapshot() ([]byte, error) {
+func (r *recorder) Snapshot() func() ([]byte, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	return json.Marshal(r.data)
+	data := slices.Clone(r.data)
+	r.mu.Unlock()
+	return func() ([]byte, error) { return json.Marshal(data) }
 }
 
 func (r *recorder) Restore(data []byte) error {
@@ -230,6 +231,10 @@ func TestNodeSnapshotsAndRestartsFromSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Snapshots are encoded in the background; wait for one at index 20 or later.
+	if err := n.waitFor(ctx, func(c *core) (bool, error) { return c.log.entries[0].Index >= 20, nil }); err != nil {
+		t.Fatal(err)
+	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
@@ -242,9 +247,67 @@ func TestNodeSnapshotsAndRestartsFromSnapshot(t *testing.T) {
 	if _, err := New(cfg); err != nil {
 		t.Fatal(err)
 	}
-	// Snapshots happen every 5 entries; index 1 is the leader's no-op. The
-	// last snapshot is at index 20 or later, so it holds at least 19 values.
+	// Index 1 is the leader's no-op, so a snapshot at index 20 or later holds
+	// at least 19 values.
 	if got := len(cfg.StateMachine.(*recorder).applied()); got < 19 {
 		t.Fatalf("restored state machine has %d values, want at least 19 from the snapshot", got)
+	}
+}
+
+// gatedSnapshots is a recorder whose snapshots don't finish encoding until
+// release is closed.
+type gatedSnapshots struct {
+	recorder
+	release chan struct{}
+}
+
+func (g *gatedSnapshots) Snapshot() func() ([]byte, error) {
+	encode := g.recorder.Snapshot()
+	return func() ([]byte, error) {
+		<-g.release
+		return encode()
+	}
+}
+
+func TestEntriesKeepApplyingWhileASnapshotEncodes(t *testing.T) {
+	sm := &gatedSnapshots{release: make(chan struct{})}
+	n, err := New(Config{ID: "n1", Storage: &memStorage{}, Sender: netSender{&chanNet{}},
+		StateMachine: sm, TickInterval: time.Millisecond, SnapshotThreshold: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- n.Run(ctx) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := n.waitFor(ctx, func(c *core) (bool, error) { return c.role == Leader, nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	// The snapshot due after entry 5 can't finish, yet every Propose (which
+	// waits for its entry to be applied) still returns.
+	for i := range 12 {
+		if err := n.Propose(ctx, fmt.Appendf(nil, "%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := n.Status(); got.Applied != 13 { // the no-op plus 12 entries
+		t.Fatalf("applied = %d, want 13", got.Applied)
+	}
+	n.mu.Lock()
+	compacted := n.c.log.entries[0].Index
+	n.mu.Unlock()
+	if compacted != 0 {
+		t.Fatalf("log compacted to %d while the snapshot was still encoding", compacted)
+	}
+
+	close(sm.release)
+	if err := n.waitFor(ctx, func(c *core) (bool, error) { return c.log.entries[0].Index > 0, nil }); err != nil {
+		t.Fatal(err)
 	}
 }

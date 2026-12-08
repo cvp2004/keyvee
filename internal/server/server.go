@@ -146,8 +146,8 @@ func (m stateMachine) Apply(e raft.Entry) error {
 	return m.store.Apply(c)
 }
 
-func (m stateMachine) Snapshot() ([]byte, error) { return m.store.Snapshot() }
-func (m stateMachine) Restore(data []byte) error { return m.store.Restore(data) }
+func (m stateMachine) Snapshot() func() ([]byte, error) { return m.store.Snapshot() }
+func (m stateMachine) Restore(data []byte) error        { return m.store.Restore(data) }
 
 // errNoLeader is reported when no node is known to lead.
 var errNoLeader = errors.New("no leader elected yet")
