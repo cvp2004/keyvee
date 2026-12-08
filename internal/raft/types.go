@@ -62,4 +62,11 @@ type Message struct {
 	Entries      []Entry `json:"entries,omitempty"`
 	LeaderCommit uint64  `json:"leader_commit,omitempty"`
 	Success      bool    `json:"success,omitempty"`
+
+	// AppendEntries reply hints, not in Figure 2. MatchIndex is the last index
+	// the follower now shares with the leader (on success). ConflictIndex is
+	// where the leader should retry from (on failure), so it backs up a whole
+	// term at a time instead of one entry per round trip (end of §5.3).
+	MatchIndex    uint64 `json:"match_index,omitempty"`
+	ConflictIndex uint64 `json:"conflict_index,omitempty"`
 }

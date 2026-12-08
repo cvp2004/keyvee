@@ -11,8 +11,53 @@ func newLog() *raftLog {
 	return &raftLog{entries: []Entry{{}}}
 }
 
-func (l *raftLog) lastIndex() uint64 { return l.entries[len(l.entries)-1].Index }
-func (l *raftLog) lastTerm() uint64  { return l.entries[len(l.entries)-1].Term }
+func (l *raftLog) firstIndex() uint64 { return l.entries[0].Index + 1 }
+func (l *raftLog) lastIndex() uint64  { return l.entries[len(l.entries)-1].Index }
+func (l *raftLog) lastTerm() uint64   { return l.entries[len(l.entries)-1].Term }
+
+// term returns the term of the entry at index i; the sentinel's index counts.
+// The second result is false if i is outside the log.
+func (l *raftLog) term(i uint64) (uint64, bool) {
+	first := l.entries[0].Index
+	if i < first || i > l.lastIndex() {
+		return 0, false
+	}
+	return l.entries[i-first].Term, true
+}
+
+// slice returns a copy of up to maxEntries entries starting at index lo.
+func (l *raftLog) slice(lo uint64, maxEntries int) []Entry {
+	if lo < l.firstIndex() || lo > l.lastIndex() {
+		return nil
+	}
+	start := int(lo - l.entries[0].Index)
+	end := min(start+maxEntries, len(l.entries))
+	return append([]Entry(nil), l.entries[start:end]...)
+}
+
+func (l *raftLog) append(entries ...Entry) {
+	l.entries = append(l.entries, entries...)
+}
+
+// truncateAfter deletes every entry with an index greater than i.
+func (l *raftLog) truncateAfter(i uint64) {
+	if i < l.lastIndex() {
+		l.entries = l.entries[:i-l.entries[0].Index+1]
+	}
+}
+
+// firstIndexOfTerm returns the first index, at or before i, of the run of
+// entries that share the term of the entry at i.
+func (l *raftLog) firstIndexOfTerm(i uint64) uint64 {
+	t, _ := l.term(i)
+	for i > l.firstIndex() {
+		if prev, _ := l.term(i - 1); prev != t {
+			break
+		}
+		i--
+	}
+	return i
+}
 
 // isUpToDate reports whether a log ending at (lastIndex, lastTerm) is at least
 // as up-to-date as this one (§5.4.1).

@@ -25,7 +25,9 @@ type sim struct {
 	dropRate float64 // probability that a message is lost
 	maxDelay int     // messages arrive 1..maxDelay+1 ticks after being sent
 
-	leaderOf map[uint64]string // term → leader, to check election safety
+	leaderOf  map[uint64]string  // term → leader, to check election safety
+	applied   map[string][]Entry // per node: entries applied, in order
+	appliedAt map[uint64]Entry   // index → the entry first applied there, by any node
 }
 
 type delivery struct {
@@ -41,12 +43,14 @@ const (
 func newSim(t *testing.T, n int, seed uint64) *sim {
 	t.Helper()
 	s := &sim{
-		t:        t,
-		nodes:    map[string]*core{},
-		rng:      rand.New(rand.NewPCG(seed, 0)),
-		group:    map[string]int{},
-		down:     map[string]bool{},
-		leaderOf: map[uint64]string{},
+		t:         t,
+		nodes:     map[string]*core{},
+		rng:       rand.New(rand.NewPCG(seed, 0)),
+		group:     map[string]int{},
+		down:      map[string]bool{},
+		leaderOf:  map[uint64]string{},
+		applied:   map[string][]Entry{},
+		appliedAt: map[uint64]Entry{},
 	}
 	for i := 1; i <= n; i++ {
 		s.ids = append(s.ids, fmt.Sprintf("n%d", i))
@@ -77,7 +81,7 @@ func (s *sim) run(ticks int) {
 		for _, id := range s.ids {
 			if !s.down[id] {
 				s.nodes[id].tick()
-				s.collect(id)
+				s.afterStep(id)
 			}
 		}
 		s.deliverDue()
@@ -115,7 +119,7 @@ func (s *sim) deliverDue() {
 			continue
 		}
 		s.nodes[m.To].step(m)
-		s.collect(m.To)
+		s.afterStep(m.To)
 	}
 }
 
@@ -175,4 +179,56 @@ func (s *sim) leaderAmong(ids ...string) string {
 
 func (s *sim) others(id string) []string {
 	return slices.DeleteFunc(slices.Clone(s.ids), func(p string) bool { return p == id })
+}
+
+// afterStep collects a node's outgoing messages and applies what it committed.
+func (s *sim) afterStep(id string) {
+	s.collect(id)
+	for _, e := range s.nodes[id].takeCommitted() {
+		s.apply(id, e)
+	}
+}
+
+// apply records that id applied e, failing the test if any node applied a
+// different entry at the same index (State Machine Safety, §5.4.3) or if
+// entries are applied out of order.
+func (s *sim) apply(id string, e Entry) {
+	s.t.Helper()
+	if n := len(s.applied[id]); n > 0 && s.applied[id][n-1].Index+1 != e.Index {
+		s.t.Fatalf("tick %d: %s applied index %d after %d", s.now, id, e.Index, s.applied[id][n-1].Index)
+	}
+	if prev, ok := s.appliedAt[e.Index]; ok && (prev.Term != e.Term || string(prev.Data) != string(e.Data)) {
+		s.t.Fatalf("tick %d: %s applied %+v at index %d, but another node applied %+v", s.now, id, e, e.Index, prev)
+	}
+	s.appliedAt[e.Index] = e
+	s.applied[id] = append(s.applied[id], e)
+}
+
+// propose submits data to some node that believes it leads. It returns
+// false if there is none.
+func (s *sim) propose(data string) bool {
+	for _, id := range s.leaders() {
+		if s.proposeTo(id, data) {
+			return true
+		}
+	}
+	return false
+}
+
+// proposeTo submits data to node id, reporting whether it accepted it.
+func (s *sim) proposeTo(id, data string) bool {
+	_, _, err := s.nodes[id].propose([]byte(data))
+	s.afterStep(id)
+	return err == nil
+}
+
+// appliedData returns the non-no-op payloads id has applied, in order.
+func (s *sim) appliedData(id string) []string {
+	var out []string
+	for _, e := range s.applied[id] {
+		if len(e.Data) > 0 {
+			out = append(out, string(e.Data))
+		}
+	}
+	return out
 }

@@ -1,22 +1,23 @@
 # internal/raft/
 
 **Responsibility:** Raft consensus, written from scratch: leader election, log replication, commit, and (stage 3) snapshots.
-**Status:** ✅ stage 1: leader election in `core`. Replication ⬜.
+**Status:** ✅ stages 1–2 in `core`: leader election, log replication, commit. `Node` (goroutines, real clock) ⬜.
 **May import:** standard library only.
 **Spec:** the Raft paper, especially Figure 2. When code and paper disagree, the code is wrong unless a comment explains why.
 
 ## Design
 
 - **`core` is deterministic and single-threaded.** It takes `tick()` and `step(Message)` and queues outgoing messages in an outbox (`takeMsgs`). It has no goroutines, clocks or network. Randomness comes from an injected `*rand.Rand`.
-- **Tests run whole clusters in `sim_test.go`:** a seeded simulated network that can drop, delay and partition messages. The same seed replays the same run. `checkSafety` runs after every tick.
+- **Tests run whole clusters in `sim_test.go`:** a seeded simulated network that can drop, delay and partition messages. The same seed replays the same run. `checkSafety` (one leader per term) runs after every tick; `apply` checks that no two nodes apply different entries at one index.
 
 | File | Contents |
 |---|---|
 | `types.go` | `Role`, `MessageType`, `Entry`, `Message` |
 | `log.go` | `raftLog`: in-memory log with a sentinel entry |
+| `errors.go` | `ErrNotLeader`, `ErrDropped`, `ErrStopped` |
 | `core.go` | `core` state, `tick`, `step`, role transitions |
 | `election.go` | `campaign`, `RequestVote` handling (§5.2, §5.4.1) |
-| `replication.go` | `AppendEntries` (heartbeats only in stage 1) |
+| `replication.go` | `AppendEntries`, conflict back-off, `maybeCommit` (§5.3, §5.4.2) |
 
 ## Rules
 

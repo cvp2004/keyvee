@@ -41,6 +41,13 @@ type core struct {
 	heartbeatElapsed int
 	votes            map[string]bool // candidate only: who granted us a vote
 
+	commitIndex uint64 // highest index known to be committed
+	lastApplied uint64 // highest index handed to the application by takeCommitted
+
+	// Leader only (Figure 2), reset on election.
+	nextIndex  map[string]uint64
+	matchIndex map[string]uint64
+
 	msgs []Message // outbox: to be sent by the caller
 }
 
@@ -132,7 +139,17 @@ func (c *core) becomeLeader() {
 	c.role = Leader
 	c.leader = c.id
 	c.heartbeatElapsed = 0
+	c.nextIndex = map[string]uint64{}
+	c.matchIndex = map[string]uint64{}
+	for _, p := range c.peers {
+		c.nextIndex[p] = c.log.lastIndex() + 1
+		c.matchIndex[p] = 0
+	}
+	// §5.4.2, §8: a leader can only count replicas for entries of its own
+	// term, so it commits a no-op to commit everything before it.
+	c.log.append(Entry{Index: c.log.lastIndex() + 1, Term: c.currentTerm})
 	c.broadcastAppend()
+	c.maybeCommit()
 }
 
 func (c *core) resetElectionTimer() {
@@ -165,3 +182,27 @@ func (c *core) isPeer(id string) bool {
 
 // quorum is the number of nodes, this one included, that form a majority.
 func (c *core) quorum() int { return (len(c.peers)+1)/2 + 1 }
+
+// propose appends data to the log as a new entry and starts replicating it.
+// It returns the entry's index and term, or ErrNotLeader.
+func (c *core) propose(data []byte) (index, term uint64, err error) {
+	if c.role != Leader {
+		return 0, 0, ErrNotLeader
+	}
+	e := Entry{Index: c.log.lastIndex() + 1, Term: c.currentTerm, Data: data}
+	c.log.append(e)
+	c.broadcastAppend()
+	c.maybeCommit()
+	return e.Index, e.Term, nil
+}
+
+// takeCommitted returns the entries committed since the last call, in order,
+// and marks them applied.
+func (c *core) takeCommitted() []Entry {
+	if c.commitIndex <= c.lastApplied {
+		return nil
+	}
+	entries := c.log.slice(c.lastApplied+1, int(c.commitIndex-c.lastApplied))
+	c.lastApplied = c.commitIndex
+	return entries
+}
