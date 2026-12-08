@@ -1,0 +1,182 @@
+package raft
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+)
+
+// chanNet delivers messages between in-process Nodes, each on its own
+// goroutine, and can cut a node off.
+type chanNet struct {
+	mu    sync.Mutex
+	nodes map[string]*Node // guarded by mu
+	cut   map[string]bool  // guarded by mu
+	wg    sync.WaitGroup
+}
+
+type netSender struct {
+	net *chanNet
+}
+
+func (s netSender) Send(m Message) {
+	s.net.mu.Lock()
+	dst, ok := s.net.nodes[m.To]
+	blocked := s.net.cut[m.From] || s.net.cut[m.To]
+	s.net.mu.Unlock()
+	if ok && !blocked {
+		s.net.wg.Go(func() { dst.Step(m) })
+	}
+}
+
+// recorder is a StateMachine that remembers what it applied.
+type recorder struct {
+	mu   sync.Mutex
+	data []string // guarded by mu
+}
+
+func (r *recorder) Apply(e Entry) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.data = append(r.data, string(e.Data))
+	return nil
+}
+
+func (r *recorder) applied() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.data)
+}
+
+type liveCluster struct {
+	net   *chanNet
+	ids   []string
+	nodes map[string]*Node
+	sms   map[string]*recorder
+}
+
+func startCluster(t *testing.T, n int) *liveCluster {
+	t.Helper()
+	cl := &liveCluster{net: &chanNet{nodes: map[string]*Node{}, cut: map[string]bool{}},
+		nodes: map[string]*Node{}, sms: map[string]*recorder{}}
+	for i := 1; i <= n; i++ {
+		cl.ids = append(cl.ids, fmt.Sprintf("n%d", i))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	var running sync.WaitGroup
+	for _, id := range cl.ids {
+		cl.sms[id] = &recorder{}
+		node, err := New(Config{
+			ID:           id,
+			Peers:        slices.DeleteFunc(slices.Clone(cl.ids), func(p string) bool { return p == id }),
+			Sender:       netSender{cl.net},
+			StateMachine: cl.sms[id],
+			TickInterval: time.Millisecond,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cl.nodes[id] = node
+		cl.net.nodes[id] = node
+		running.Go(func() {
+			if err := node.Run(ctx); err != nil {
+				t.Errorf("%s Run: %v", id, err)
+			}
+		})
+	}
+	t.Cleanup(func() { cancel(); running.Wait(); cl.net.wg.Wait() })
+	return cl
+}
+
+// propose keeps offering data to every node until one leader applies it.
+func (cl *liveCluster) propose(ctx context.Context, data string) (string, error) {
+	for ctx.Err() == nil {
+		for _, id := range cl.ids {
+			attempt, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+			err := cl.nodes[id].Propose(attempt, []byte(data))
+			cancel()
+			if err == nil {
+				return id, nil
+			}
+		}
+	}
+	return "", ctx.Err()
+}
+
+// waitFor blocks until cond holds for node n, re-checking on every change.
+func waitFor(ctx context.Context, n *Node, cond func(*Node) bool) error {
+	for {
+		n.mu.Lock()
+		changed := n.changed
+		n.mu.Unlock()
+		if cond(n) {
+			return nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func TestNodesReplicateAndApplyProposals(t *testing.T) {
+	cl := startCluster(t, 3)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	var want []string
+	for i := range 20 {
+		want = append(want, fmt.Sprint(i))
+		if _, err := cl.propose(ctx, want[i]); err != nil {
+			t.Fatalf("propose %d: %v", i, err)
+		}
+	}
+	for _, id := range cl.ids {
+		err := waitFor(ctx, cl.nodes[id], func(*Node) bool { return len(cl.sms[id].applied()) == len(want) })
+		if err != nil || !slices.Equal(cl.sms[id].applied(), want) {
+			t.Fatalf("%s applied %v, want %v (%v)", id, cl.sms[id].applied(), want, err)
+		}
+	}
+}
+
+func TestProposeOnFollowerReturnsErrNotLeader(t *testing.T) {
+	cl := startCluster(t, 3)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	leader, err := cl.propose(ctx, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range cl.ids {
+		if id == leader {
+			continue
+		}
+		if err := cl.nodes[id].Propose(ctx, []byte("y")); !errors.Is(err, ErrNotLeader) {
+			t.Fatalf("%s Propose error = %v, want ErrNotLeader", id, err)
+		}
+	}
+}
+
+func TestNewLeaderTakesOverWhenLeaderIsCutOff(t *testing.T) {
+	cl := startCluster(t, 3)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	old, err := cl.propose(ctx, "before")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cl.net.mu.Lock()
+	cl.net.cut[old] = true
+	cl.net.mu.Unlock()
+
+	newLeader, err := cl.propose(ctx, "after")
+	if err != nil || newLeader == old {
+		t.Fatalf("propose after cutting %s: leader %s, err %v", old, newLeader, err)
+	}
+}

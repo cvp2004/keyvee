@@ -1,7 +1,7 @@
 # internal/raft/
 
 **Responsibility:** Raft consensus, written from scratch: leader election, log replication, commit, and (stage 3) snapshots.
-**Status:** ✅ stages 1–2 in `core`: leader election, log replication, commit. `Node` (goroutines, real clock) ⬜.
+**Status:** ✅ stages 1–2: leader election, log replication, commit; `Node` runs a core with a real clock.
 **May import:** standard library only.
 **Spec:** the Raft paper, especially Figure 2. When code and paper disagree, the code is wrong unless a comment explains why.
 
@@ -18,6 +18,8 @@
 | `core.go` | `core` state, `tick`, `step`, role transitions |
 | `election.go` | `campaign`, `RequestVote` handling (§5.2, §5.4.1) |
 | `replication.go` | `AppendEntries`, conflict back-off, `maybeCommit` (§5.3, §5.4.2) |
+| `node.go` | `Node`: public API (`Propose`, `Step`, `Status`, `Run`), `Sender`, `StateMachine` |
+| `apply.go` | The applier goroutine: applies committed entries, resolves waiting proposals |
 
 ## Rules
 
@@ -27,3 +29,9 @@
 - `currentTerm`, `votedFor` and log entries are persisted **before** replying to any RPC (§5, Figure 2 "Persistent state").
 - Time is counted in ticks, so tests run without real sleeps.
 - Never hold a lock while sending a message.
+
+## Concurrency (`Node`)
+
+- `Node.mu` guards the core and everything `Node` keeps about proposals. `update` runs a core call under the lock, then sends messages **after** unlocking.
+- One applier goroutine is the only caller of `StateMachine`, in log order. A proposal resolves when its index is applied: `nil` if the term matches, else `ErrDropped`.
+- `changed` is closed and replaced on every state change, so waiters can `select` on it together with a `ctx`.
