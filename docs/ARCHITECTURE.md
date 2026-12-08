@@ -17,7 +17,7 @@ Status markers: ✅ implemented · 🧩 interface/stub only · ⬜ planned.
 | `internal/server/` | Composition root: builds and connects every component; implements `api.KV`; owns the node's lifecycle | ✅ |
 | `internal/kv/` | State machine: the in-memory map that applies committed commands | ✅ |
 | `internal/raft/` | Consensus: leader election, log replication, commit, snapshots | ✅ election, replication · ⬜ snapshots |
-| `internal/storage/` | Durability: write-ahead log and snapshot files | ⬜ |
+| `internal/storage/` | Durability: write-ahead log and snapshot files | ✅ |
 | `internal/transport/` | Networking: HTTP handlers for client RPCs and peer RPCs between nodes | ✅ |
 
 Package-level rules live in each directory's `CLAUDE.md`.
