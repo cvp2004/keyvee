@@ -30,7 +30,7 @@ internal/raft/      consensus: elections, replication, snapshots
 internal/storage/   write-ahead log and snapshot persistence
 internal/transport/ RPC between nodes and clients
 docs/               design documents
-scripts/            development checks
+scripts/            development checks; cluster.sh runs a local 3-node cluster
 ```
 
 Every package directory has a `CLAUDE.md` with its responsibility, allowed imports and rules.
@@ -58,6 +58,17 @@ bin/keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 dex pikachu  
 ```
 
 A single node needs no flags: `bin/keyveed` serves on `localhost:7001`.
+
+Or let the script do it, then crash the leader and watch the cluster recover:
+
+```
+scripts/cluster.sh start
+bin/keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 party
+scripts/cluster.sh kill n2         # whichever node `party` shows as leader
+bin/keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 party
+scripts/cluster.sh restart n2
+scripts/cluster.sh wipe            # stop all and delete ./data
+```
 
 ## CLI
 
