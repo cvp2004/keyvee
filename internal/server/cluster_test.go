@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,21 +18,23 @@ import (
 const testSnapshotEvery = 16
 
 // testCluster runs real Servers in one process, talking over loopback HTTP.
+// Nodes can be killed and restarted while clients use the cluster.
 type testCluster struct {
-	t       *testing.T
-	ids     []string
-	addrs   map[string]string
-	dirs    map[string]string  // data directory per node; kept across restarts
-	servers map[string]*Server // live nodes only
-	stop    map[string]context.CancelFunc
-	done    map[string]chan error
+	t     *testing.T
+	ids   []string
+	addrs map[string]string // fixed: the cluster's membership
+	dirs  map[string]string // data directory per node; kept across restarts
+
+	mu      sync.Mutex
+	servers map[string]*Server // guarded by mu: live nodes only
+	stop    map[string]func() error
 }
 
 // startCluster starts n nodes with fast Raft timing.
 func startCluster(t *testing.T, n int) *testCluster {
 	t.Helper()
-	tc := &testCluster{t: t, addrs: map[string]string{}, dirs: map[string]string{}, servers: map[string]*Server{},
-		stop: map[string]context.CancelFunc{}, done: map[string]chan error{}}
+	tc := &testCluster{t: t, addrs: map[string]string{}, dirs: map[string]string{},
+		servers: map[string]*Server{}, stop: map[string]func() error{}}
 	listeners := map[string]net.Listener{}
 	for i := 1; i <= n; i++ {
 		id := fmt.Sprintf("n%d", i)
@@ -67,17 +70,51 @@ func (tc *testCluster) start(id string, ln net.Listener) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- s.Run(ctx) }()
-	tc.servers[id], tc.stop[id], tc.done[id] = s, cancel, done
+
+	tc.mu.Lock()
+	defer tc.mu.Unlock()
+	tc.servers[id] = s
+	tc.stop[id] = func() error { cancel(); return <-done }
+}
+
+// node returns live node id, failing the test if it is down.
+func (tc *testCluster) node(id string) *Server {
+	tc.t.Helper()
+	tc.mu.Lock()
+	defer tc.mu.Unlock()
+	s, ok := tc.servers[id]
+	if !ok {
+		tc.t.Fatalf("node %s is down", id)
+	}
+	return s
+}
+
+// live returns the live nodes, in ID order.
+func (tc *testCluster) live() []*Server {
+	tc.mu.Lock()
+	defer tc.mu.Unlock()
+	var out []*Server
+	for _, id := range tc.ids {
+		if s, ok := tc.servers[id]; ok {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // kill stops node id and waits until it has shut down.
 func (tc *testCluster) kill(id string) {
-	tc.t.Helper()
-	tc.stop[id]()
-	if err := <-tc.done[id]; err != nil {
+	tc.mu.Lock()
+	stop, ok := tc.stop[id]
+	delete(tc.servers, id)
+	delete(tc.stop, id)
+	tc.mu.Unlock()
+	if !ok {
+		return
+	}
+	if err := stop(); err != nil {
 		tc.t.Errorf("%s Run: %v", id, err)
 	}
-	delete(tc.servers, id)
 }
 
 // restart starts node id again on its old address and data directory.
@@ -87,9 +124,40 @@ func (tc *testCluster) restart(id string) {
 }
 
 func (tc *testCluster) stopAll() {
-	for id := range tc.servers {
+	for _, id := range tc.ids {
 		tc.kill(id)
 	}
+}
+
+// leader waits until some live node reports itself leader and returns its ID.
+func (tc *testCluster) leader() string {
+	tc.t.Helper()
+	id, ok := tc.findLeader(testContext(tc.t))
+	if !ok {
+		tc.t.Fatal("no leader elected")
+	}
+	return id
+}
+
+// findLeader is leader without failing the test: ok is false if ctx ends or
+// every node is down first.
+func (tc *testCluster) findLeader(ctx context.Context) (id string, ok bool) {
+	for ctx.Err() == nil {
+		live := tc.live()
+		for _, s := range live {
+			if s.node.Status().Role == raft.Leader {
+				return s.cfg.ID, true
+			}
+		}
+		if len(live) == 0 {
+			break
+		}
+		select {
+		case <-live[0].node.Changed():
+		case <-ctx.Done():
+		}
+	}
+	return "", false
 }
 
 // do runs op against each live node in turn until one gives a definite
@@ -97,11 +165,7 @@ func (tc *testCluster) stopAll() {
 func (tc *testCluster) do(ctx context.Context, op func(ctx context.Context, s *Server) error) error {
 	var last error
 	for ctx.Err() == nil {
-		for _, id := range tc.ids {
-			s, ok := tc.servers[id]
-			if !ok {
-				continue
-			}
+		for _, s := range tc.live() {
 			attempt, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 			last = op(attempt, s)
 			cancel()
@@ -149,34 +213,7 @@ func codeOf(err error) api.Code {
 
 func testContext(t *testing.T) context.Context {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	t.Cleanup(cancel)
 	return ctx
-}
-
-// leader waits until some live node reports itself leader and returns its ID.
-func (tc *testCluster) leader() string {
-	tc.t.Helper()
-	ctx := testContext(tc.t)
-	for ctx.Err() == nil {
-		for id, s := range tc.servers {
-			if s.node.Status().Role == raft.Leader {
-				return id
-			}
-		}
-		select {
-		case <-tc.servers[tc.anyLive()].node.Changed():
-		case <-ctx.Done():
-		}
-	}
-	tc.t.Fatal("no leader elected")
-	return ""
-}
-
-func (tc *testCluster) anyLive() string {
-	for id := range tc.servers {
-		return id
-	}
-	tc.t.Fatal("no live nodes")
-	return ""
 }

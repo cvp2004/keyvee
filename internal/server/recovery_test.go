@@ -60,8 +60,8 @@ func TestRestartedFollowerCatchesUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	tc.restart(follower)
-	waitForValue(t, tc.servers[follower], "b", "2")
-	waitForValue(t, tc.servers[follower], "a", "1")
+	waitForValue(t, tc.node(follower), "b", "2")
+	waitForValue(t, tc.node(follower), "a", "1")
 }
 
 func TestFollowerFarBehindCatchesUpBySnapshot(t *testing.T) {
@@ -78,6 +78,6 @@ func TestFollowerFarBehindCatchesUpBySnapshot(t *testing.T) {
 	}
 	tc.restart(follower)
 	last := fmt.Sprint(5*testSnapshotEvery - 1)
-	waitForValue(t, tc.servers[follower], "k"+last, last)
-	waitForValue(t, tc.servers[follower], "k0", "0")
+	waitForValue(t, tc.node(follower), "k"+last, last)
+	waitForValue(t, tc.node(follower), "k0", "0")
 }

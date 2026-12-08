@@ -27,7 +27,7 @@ func TestPutGetDelete(t *testing.T) {
 
 func TestInvalidRequestsReturnInvalidArgument(t *testing.T) {
 	tc, ctx := startCluster(t, 1), testContext(t)
-	s := tc.servers["n1"]
+	s := tc.node("n1")
 	_, errEmpty := s.Get(ctx, &api.GetRequest{Key: ""})
 	_, errLong := s.Delete(ctx, &api.DeleteRequest{Key: strings.Repeat("k", api.MaxKeyLen+1)})
 	_, errBig := s.Put(ctx, &api.PutRequest{Key: "k", Value: make([]byte, api.MaxValueLen+1)})
@@ -46,7 +46,7 @@ func TestWritesReplicateToEveryNode(t *testing.T) {
 	}
 	// Every node applies the entry soon after commit; wait for each store.
 	for _, id := range tc.ids {
-		waitForValue(t, tc.servers[id], "pikachu", "electric")
+		waitForValue(t, tc.node(id), "pikachu", "electric")
 	}
 }
 
@@ -60,8 +60,8 @@ func TestFollowerRedirectsToLeader(t *testing.T) {
 		if id == leader {
 			continue
 		}
-		waitForLeader(t, tc.servers[id], leader)
-		_, err := tc.servers[id].Put(ctx, &api.PutRequest{Key: "k", Value: []byte("w")})
+		waitForLeader(t, tc.node(id), leader)
+		_, err := tc.node(id).Put(ctx, &api.PutRequest{Key: "k", Value: []byte("w")})
 		var apiErr *api.Error
 		if !asAPIError(err, &apiErr) || apiErr.Code != api.CodeNotLeader || apiErr.Leader != tc.addrs[leader] {
 			t.Fatalf("Put on follower %s = %v, want NOT_LEADER with leader %s", id, err, tc.addrs[leader])
