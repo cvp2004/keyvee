@@ -1,0 +1,35 @@
+# GitHub Pages site for keyvee. Serve with: Settings → Pages → Deploy from
+# branch "main", folder "/docs". Preview locally with Jekyll if you like;
+# nothing in the Go build depends on this directory's Markdown.
+title: keyvee
+description: A linearizable key-value store on a from-scratch Raft, written in Go.
+url: https://cvp2004.github.io
+baseurl: /keyvee
+
+remote_theme: just-the-docs/just-the-docs@v0.10.1
+plugins:
+  - jekyll-remote-theme
+
+search_enabled: true
+heading_anchors: true
+mermaid:
+  version: "11.4.1"
+
+aux_links:
+  "keyvee on GitHub": https://github.com/cvp2004/keyvee
+aux_links_new_tab: true
+
+back_to_top: true
+back_to_top_text: "Back to top"
+
+gh_edit_link: true
+gh_edit_link_text: "Edit this page on GitHub"
+gh_edit_repository: https://github.com/cvp2004/keyvee
+gh_edit_branch: main
+gh_edit_source: docs
+gh_edit_view_mode: tree
+
+footer_content: "keyvee is a learning project, built by an AI assistant (Claude) under the supervision of its owner. MIT licensed."
+
+exclude:
+  - "*.go"

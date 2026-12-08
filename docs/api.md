@@ -1,3 +1,10 @@
+---
+title: API
+parent: Reference
+nav_order: 1
+permalink: /reference/api/
+---
+
 # API: Data Model and Wire Format
 
 | | |

@@ -1,3 +1,10 @@
+---
+title: Architecture
+parent: Reference
+nav_order: 2
+permalink: /reference/architecture/
+---
+
 # Architecture
 
 keyvee is a distributed, linearizable key-value store. A cluster of `keyveed` nodes keeps identical copies of a key → bytes map by agreeing on an ordered log of writes using Raft. Clients talk to the cluster through the `client` package or the `keyvee` CLI.
@@ -117,5 +124,5 @@ Reads write nothing to the log, so they cost one heartbeat round trip, not a dis
 | Topic | Decision | Record |
 |---|---|---|
 | Data model and wire format | Key `string` → value `[]byte`; RPC-style `POST /v1/<Method>` with JSON | [`docs/api.md`](api.md) |
-| Consensus | Raft written from scratch, following the paper's Figure 2 | [README](../README.md) |
+| Consensus | Raft written from scratch, following the paper's Figure 2 | [README](https://github.com/cvp2004/keyvee#readme) |
 | Dependencies | Standard library only, unless the owner approves an exception | [`docs/CODE_STANDARDS.md`](CODE_STANDARDS.md) §8 |

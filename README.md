@@ -2,6 +2,7 @@
 
 A distributed, linearizable key-value store built on a from-scratch implementation of the
 [Raft consensus algorithm](https://raft.github.io/raft.pdf), written in Go as a learning project.
+Built by an AI assistant (Claude) under its owner's supervision; see [How this was built](https://cvp2004.github.io/keyvee/process/).
 
 ## Evolution
 
@@ -29,13 +30,17 @@ internal/kv/        state machine (the key-value map)
 internal/raft/      consensus: elections, replication, snapshots
 internal/storage/   write-ahead log and snapshot persistence
 internal/transport/ RPC between nodes and clients
-docs/               design documents
+docs/               design documents and the GitHub Pages site
 scripts/            development checks; cluster.sh runs a local 3-node cluster
 ```
 
 Every package directory has a `CLAUDE.md` with its responsibility, allowed imports and rules.
 
 ## Docs
+
+**Documentation site: <https://cvp2004.github.io/keyvee/>.** It explains how keyvee works end to end, what happens in each failure scenario, the engineering problems solved along the way, and the design decisions with the options considered. Its source is the Markdown in [`docs/`](docs/).
+
+The reference documents below are also served on the site:
 
 - [Architecture](docs/ARCHITECTURE.md): components, dependency rules, request flow, invariants
 - [Code standards](docs/CODE_STANDARDS.md): naming, comments, clean code, SOLID, errors, concurrency, tests, review checklist

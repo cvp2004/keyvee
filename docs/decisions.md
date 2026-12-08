@@ -1,0 +1,135 @@
+---
+title: Design decisions
+nav_order: 6
+permalink: /decisions/
+---
+
+# Design decisions
+{: .no_toc }
+
+Each decision with the options that were on the table, what was chosen, and why. Designs were proposed by the AI and accepted, changed or rejected by the project's owner in review (see [How this was built](process.md)).
+{: .fs-5 .fw-300 }
+
+1. TOC
+{:toc}
+
+---
+
+## Scope and tools
+
+### Standard library only
+
+| Considered | Chosen |
+|---|---|
+| gRPC, a Raft library (hashicorp/raft, etcd/raft), a storage engine (bbolt, Pebble) | **Go standard library only** |
+
+The point of the project is to learn how these pieces work, and libraries would hide exactly the parts worth learning. It also keeps the build trivial: no `go.sum`, nothing to audit. The linter (`depguard`) fails the build on any third-party import.
+
+### Grow in stages
+
+Egg (one node, no Raft) → elections → replication → persistence → linearizable clients → fault injection. Each stage was built, tested and committed before the next began, so there was always a working system and a clean point to compare against when something broke.
+
+## The API
+
+### RPC-style JSON over HTTP, POST only
+
+| Option | Verdict |
+|---|---|
+| REST (`GET /v1/kv/{key}`) | Rejected: no third-party HTTP clients to benefit; keys would need URL escaping; new operations don't map onto verbs |
+| gRPC + Protobuf | Rejected *for now*: needs code generation and tooling. The RPC shape maps one-to-one, so switching later is cheap |
+| Always HTTP 200 with errors in the body | Rejected: real status codes make failures visible to `curl -f` and logs |
+| **`POST /v1/<Method>`, JSON bodies, error codes plus HTTP statuses** | **Chosen** |
+
+The first draft was REST-style; it was switched in review. Nobody calls the HTTP API directly (only the Go client does), so there was no reason to spread parameters across verbs, paths and query strings. Full rationale: [API reference](api.md).
+
+### Values are bytes, keys are strings
+
+`[]byte` values hold anything, at the cost of base64 in JSON. String keys are readable in the CLI and work directly as Go map keys.
+
+## Consensus
+
+### A deterministic core, wrapped by a live Node
+
+| Option | Verdict |
+|---|---|
+| One goroutine per role, timers and channels everywhere (the common tutorial shape) | Rejected: untestable timing, unreproducible failures |
+| An event-loop goroutine that owns all state | Viable, but tests still need real time or a fake clock |
+| **A pure `core` driven by `tick` and `step`, plus a thin `Node`** | **Chosen**: a whole cluster can be simulated in one goroutine from a seed |
+
+This one decision paid for itself many times; see [Engineering challenges](engineering.md#making-consensus-testable).
+
+### One-way messages instead of request/response RPCs
+
+Every Raft RPC is two separate messages (request, then reply), sent fire-and-forget. A reply is just another message the core steps. That matches how the simulator models the network: messages can be dropped, duplicated or reordered independently. It also means the transport never blocks a Raft decision on a network round trip.
+
+### A mutex, and saving under the lock
+
+`Node` serializes everything with one mutex and saves to disk while holding it. The faster alternative is a pipeline where disk writes and network sends overlap (etcd's `Ready` struct), but it is much harder to get right. Correctness first; throughput is good enough for this project. See [Engineering challenges](engineering.md#persist-before-you-speak-in-one-fsync).
+
+### Check-quorum: yes. Pre-vote: no.
+
+| Feature | Problem it solves | Decision |
+|---|---|---|
+| Check-quorum | A partitioned leader keeps accepting writes that can never commit, and clients only find out by timing out | **Added**: it's small and makes failover faster |
+| Pre-vote | A node rejoining with a higher term forces one needless election | **Not added**: one extra election (under a second) is an acceptable cost for now |
+
+### Leader no-op on election
+
+Needed both for commit safety (§5.4.2: a leader only counts replicas for its own term's entries) and for ReadIndex (a leader must have committed in its term before serving reads).
+
+## Persistence
+
+### One WAL file plus a snapshot file
+
+| Option | Verdict |
+|---|---|
+| Segmented WAL files, deleted as snapshots cover them | Rejected for now: file-set management isn't needed at this scale |
+| An embedded database | Rejected: standard library only, and hides the interesting part |
+| **One WAL, atomically rewritten after each snapshot** | **Chosen**: after a snapshot the remaining log is short, so the rewrite is cheap |
+
+### Binary records for the WAL, JSON for application data
+
+WAL records are fixed binary layouts with a CRC-32C: compact, quick to scan, and checked for corruption. Commands and snapshots, the parts a human might want to inspect, are JSON. Raft treats both as opaque bytes.
+
+### Refuse to start on mid-log corruption
+
+The alternative, skipping bad records, could make a node forget a vote or an acknowledged entry, which silently breaks safety. A node that won't start is something the cluster tolerates; a node that remembers wrongly is not.
+
+## Client guarantees
+
+### ReadIndex for reads
+
+| Option | Cost per read | Correct when... | Verdict |
+|---|---|---|---|
+| Read straight from the leader's map | Nothing | Never, strictly: a deposed leader can serve stale data | The stage-2 code; replaced |
+| Put reads in the log | A log entry and an fsync | Always | Rejected: makes reads as expensive as writes |
+| Leader leases | Nothing | Clocks drift less than the lease margin | Rejected: correctness would depend on clocks |
+| **ReadIndex** | One heartbeat round | Always | **Chosen** |
+
+### Client sessions with a set of seqs
+
+A "highest seq seen" design breaks when one client has concurrent requests. Keeping the set of applied seqs, trimmed by `first_pending`, handles concurrency at the cost of a slightly larger session record. Sessions never expire yet; that needs a deterministic clock in the log.
+
+## Tooling and process
+
+### Pokémon-themed CLI
+
+`catch`, `dex`, `release`, `party`. It's a learning project, and it's more fun.
+
+### `faint` and `battle` dropped
+
+They were planned as CLI commands to kill a node and run a fault scenario. Killing a process is the operating system's job (`scripts/cluster.sh kill n2`), and fault scenarios belong in the tests, where their results are actually checked.
+
+### Strict lint, enforced in CI
+
+`golangci-lint` enforces function size and complexity, at most four parameters, doc comments, comment style, no sleeps in tests, and the package dependency graph. Several designs here were shaped by it. For example, the `chaos` test struct exists because helper functions kept needing five parameters.
+
+## Not built (yet)
+
+| Feature | Why not |
+|---|---|
+| Membership changes (adding or removing nodes) | A large, subtle feature (joint consensus); the node set is fixed at startup |
+| Sharding across several Raft groups | Out of scope for one consensus group |
+| Session expiry | Needs a deterministic clock carried in the log |
+| Snapshot chunking | Snapshots travel in one message; fine at this size |
+| Metrics | `keyvee party` covers the basics |

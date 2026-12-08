@@ -1,0 +1,84 @@
+---
+title: Engineering challenges
+nav_order: 5
+permalink: /engineering/
+---
+
+# Engineering challenges
+{: .no_toc }
+
+The problems that took real thought, including the bugs, and how they were solved. Most of these aren't in the Raft paper: they're what happens when a paper meets a real machine.
+{: .fs-5 .fw-300 }
+
+1. TOC
+{:toc}
+
+---
+
+## Making consensus testable
+
+**Problem.** Distributed bugs show up only under specific timings: this message delayed, that node crashing at that moment. With goroutines, real timers and real sockets, you can't reproduce a failure, so you can't fix it with confidence.
+
+**What we did.** The Raft logic is a plain struct, `core`, with no goroutines, no clock and no I/O. It has three inputs (`tick()`, `step(message)`, `propose(data)`) and its outputs are lists: messages to send, records to save, entries to apply. A thin `Node` adds the real world: a ticker, a mutex, the network, the disk.
+
+With that split, the test suite can run five `core`s in one goroutine over a **simulated network** that drops, delays, duplicates and reorders messages, partitions nodes and crashes them, all driven by one random seed. The same seed always replays the same run, so `KEYVEE_SEED=17 go test ...` reproduces a failure exactly. After every simulated tick, the simulator checks Raft's core safety properties.
+
+**Cost.** Two layers instead of one, and care that `Node` never sneaks I/O into the core's step. That rule is written into the package's `CLAUDE.md`.
+
+## Persist before you speak, in one fsync
+
+**Problem.** Raft's safety depends on a node writing its vote or new entries to disk *before* it tells anyone. But fsync is slow (milliseconds), and a naive design calls it several times per message: once for the new term, again for the vote.
+
+**What we did.** The core never writes. It *queues* changes, and `Node.update` runs every event the same way: process it, save all queued changes with **one** fsync, and only then send messages and apply entries. Ordering is enforced in one place instead of being remembered at every call site. A failed write stops the node before anything dependent is sent.
+
+**Trade-off.** Saving happens while holding the node's lock, which the project's own standards otherwise forbid ("never hold a lock during disk I/O"). It's a deliberate exception: the alternative is a pipeline (etcd's `Ready` design) that lets persistence and sending overlap safely, which is far more complex. The cost is throughput, not correctness.
+
+## A stale read after restart
+
+**Problem.** In stage 2, the leader answered `Get` from its own map. A test that restarted the **whole cluster** then read a key back failed intermittently: "key not found" for a key that was definitely committed.
+
+**Diagnosis.** After a restart, every node's map is empty and is rebuilt as committed entries are re-applied. A node does learn it's leader quickly, but re-applying takes a moment, and in that window it answered from a half-built map. The same root cause, "the leader's map may be behind", also covers the better-known case of a deposed leader serving stale data.
+
+**Fix.** ReadIndex ([Reads and writes](how-it-works/reads-and-writes.md)): wait for a commit in the current term, confirm leadership with a heartbeat round, and **wait until applied** before reading. The failing test was kept as a regression test.
+
+## Duplicates from one busy client
+
+**Problem.** Deduplicating retries is textbook: remember each client's highest sequence number and ignore anything lower. But keyvee's client is safe for concurrent use, so one client can have `seq 5` and `seq 6` in flight at once. If 6 commits first, "ignore anything lower" discards 5, a write that never ran.
+
+**What we did.** Keep the **set** of applied seqs per client, plus `first_pending`: the client's promise that it has an answer for every lower seq. The server can then forget everything below that point, so the set stays small. A test commits seq 2 before seq 1 and checks that both apply.
+
+## Snapshots that never arrive
+
+**Problem.** When a follower needs a snapshot, the naive leader sends it on every heartbeat, every 100ms. A multi-megabyte snapshot sent that often saturates the link and can stop any one copy from finishing.
+
+**What we did.** Mark a snapshot as in flight for one election timeout. During that time the follower gets plain heartbeats, so it doesn't start an election, but no new copy of the snapshot. Any reply from the follower clears the mark.
+
+## Windows
+
+The project was developed on Windows, which surfaced three behaviours that Linux-centric references don't mention:
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `Access is denied` truncating a torn WAL tail | A file opened with `O_APPEND` on Windows has append-only rights, which don't include truncation | Open read-write and seek to the end; the WAL has a single writer, so it's equivalent |
+| Can't fsync a directory | Windows doesn't support it | Skip it on Windows: NTFS journals renames, which is the guarantee the directory fsync provides on Linux |
+| A node took exactly 5s to shut down | `http.Server.Shutdown` treats a connection that hasn't sent a request yet as busy until it's 5 seconds old, and peers open those all the time | Wait up to 1s gracefully, then close connections outright |
+
+## Tests that waited for the wrong thing
+
+**Problem.** The first cluster tests were flaky about one run in fifteen. One asked node n1 "who's the leader?" right after a write, but n1 could be the one follower that hadn't heard yet. Another expected a single node to be leader immediately, but it waited for its first tick.
+
+**What we did.** No sleeps anywhere (the linter enforces this). Tests wait on a `Changed()` channel that closes on every state change, and re-check their condition. Waits express *what* must be true ("n3 knows the leader"), not *how long* to wait. The lone-node case turned into a product fix: a single node now elects itself on its first tick instead of waiting out a timeout. Timing-sensitive tests are run repeatedly (`go test -count=30`) whenever they change.
+
+## Is the linearizability test actually testing anything?
+
+**Problem.** A test that says "linearizable" is only worth something if it would say "not linearizable" for a broken system.
+
+**What we did.** The checker has its own tests, including histories it must **reject**. Then, as a mutation test, we deliberately broke the server and ran the chaos test against the broken version:
+
+| Mutation | Caught? |
+|---|---|
+| Remove the read barrier entirely (the original stage-2 code) | Yes, in about 2 runs out of 5 |
+| Keep ReadIndex but skip "wait until applied" | No |
+| Disable write deduplication | No |
+
+The second and third are real bugs that this test is simply too coarse to hit: the timing windows are microseconds wide, and four clients on two keys rarely line up inside them. They are covered by targeted tests instead (the restart regression test, the state-machine dedup tests). We'd rather record this than claim the chaos test proves more than it does.

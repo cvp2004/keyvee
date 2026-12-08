@@ -1,3 +1,10 @@
+---
+title: Code standards
+parent: Reference
+nav_order: 3
+permalink: /reference/code-standards/
+---
+
 # Code Standards
 
 Mandatory for every change, whether written by a human or an AI. The goal is code that a reviewer can read top to bottom without having to ask what something means.
