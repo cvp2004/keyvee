@@ -7,7 +7,7 @@ A distributed, linearizable key-value store built on a from-scratch implementati
 
 | Stage | Milestone | Status |
 |-------|-----------|--------|
-| 🥚 Egg | Single-node KV server (`Get` / `Put` / `Delete`) over the network | 🚧 |
+| 🥚 Egg | Single-node KV server (`Get` / `Put` / `Delete`) over the network | ✅ |
 | 1 | Raft leader election | ⬜ |
 | 2 | Log replication & commit | ⬜ |
 | 3 | Persistence: WAL, snapshots, crash recovery | ⬜ |
@@ -15,7 +15,7 @@ A distributed, linearizable key-value store built on a from-scratch implementati
 | 5 | Fault-injection harness: drops, delays, reordering, partitions, crashes | ⬜ |
 | ✨ | Stretch: membership changes, sharding across multiple Raft groups, metrics | ⬜ |
 
-⬜ not started · 🚧 in progress · ✅ done. Egg progress: wire contract (`api/`) and CLI done; client calls stubbed; store, server and transport not started.
+⬜ not started · 🚧 in progress · ✅ done.
 
 ## Layout
 
@@ -41,6 +41,15 @@ Every package directory has a `CLAUDE.md` with its responsibility, allowed impor
 - [Code standards](docs/CODE_STANDARDS.md): naming, comments, clean code, SOLID, errors, concurrency, tests, review checklist
 - [API: data model and wire format](docs/api.md): keys, values, RPC-style JSON-over-HTTP endpoints, error codes, Go client API
 - `CLAUDE.md` (root and per package): working rules for AI assistants and contributors
+
+## Run it
+
+```
+go build -o bin/ ./cmd/...
+bin/keyveed -addr localhost:7001 &
+bin/keyvee catch pikachu electric
+bin/keyvee dex pikachu          # electric
+```
 
 ## CLI
 

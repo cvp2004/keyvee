@@ -1,7 +1,7 @@
 # cmd/keyvee/
 
 **Responsibility:** the `keyvee` CLI. Parses arguments, calls `client`, prints results.
-**Status:** ✅ `catch`, `dex`, `release`, `help`. Real calls fail until `client` is implemented.
+**Status:** ✅ `catch`, `dex`, `release`, `help`.
 **May import:** `client` + standard library. **Never `api` or `internal/`.**
 
 ## Rules

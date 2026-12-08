@@ -13,7 +13,7 @@ Status markers: ✅ implemented · 🧩 interface/stub only · ⬜ planned.
 | `api/` | Client–server wire contract: request/response types, error codes, limits, `api.KV` service interface | ✅ |
 | `client/` | Public Go client: sends RPCs, retries, follows the leader, maps error codes to Go errors | ✅ (Egg: first endpoint only) |
 | `cmd/keyvee/` | CLI: parses arguments, calls `client`, prints results | ✅ |
-| `cmd/keyveed/` | Server binary: parses flags, starts `internal/server`, handles signals | 🧩 |
+| `cmd/keyveed/` | Server binary: parses flags, starts `internal/server`, handles signals | ✅ |
 | `internal/server/` | Composition root: builds and connects every component; implements `api.KV`; owns the node's lifecycle | ✅ (Egg) |
 | `internal/kv/` | State machine: the in-memory map that applies committed commands | ✅ (Egg) |
 | `internal/raft/` | Consensus: leader election, log replication, commit, snapshots | ⬜ |
