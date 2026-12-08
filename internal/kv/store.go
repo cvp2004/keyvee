@@ -1,0 +1,58 @@
+package kv
+
+import (
+	"bytes"
+	"errors"
+	"sync"
+)
+
+// ErrNotFound is returned by Get when the key has no value.
+var ErrNotFound = errors.New("key not found")
+
+// Store is an in-memory key → bytes map. It is safe for concurrent use.
+// The zero value is not usable; call New.
+type Store struct {
+	mu   sync.RWMutex
+	data map[string][]byte // guarded by mu
+}
+
+// New returns an empty Store.
+func New() *Store {
+	return &Store{data: make(map[string][]byte)}
+}
+
+// Get returns a copy of the value stored under key, or ErrNotFound.
+func (s *Store) Get(key string) ([]byte, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	v, ok := s.data[key]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return bytes.Clone(v), nil
+}
+
+// Put stores a copy of value under key, replacing any existing value.
+func (s *Store) Put(key string, value []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.set(key, value)
+}
+
+// Delete removes key. Deleting a missing key does nothing.
+func (s *Store) Delete(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.data, key)
+}
+
+// set stores a copy of value. Caller must hold s.mu.
+func (s *Store) set(key string, value []byte) {
+	// Clone keeps nil as nil; store an empty slice so Get can tell
+	// "present but empty" from "absent".
+	v := bytes.Clone(value)
+	if v == nil {
+		v = []byte{}
+	}
+	s.data[key] = v
+}
