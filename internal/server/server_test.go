@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
 	"testing"
 )
@@ -12,11 +11,8 @@ import (
 // TestRunServesHTTPUntilCancelled starts a real server on port 0 and checks
 // a Put/Get round trip over HTTP, then a clean shutdown.
 func TestRunServesHTTPUntilCancelled(t *testing.T) {
-	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "localhost:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := New(Config{Listener: ln})
+	ln := listen(t, "localhost:0")
+	s, err := New(Config{ID: "n1", Peers: map[string]string{"n1": ln.Addr().String()}, Listener: ln})
 	if err != nil {
 		t.Fatal(err)
 	}

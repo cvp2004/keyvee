@@ -62,6 +62,10 @@ func newCore(cfg coreConfig) *core {
 		log:            newLog(),
 	}
 	c.resetElectionTimer()
+	if len(c.peers) == 0 {
+		// A lone node needs no votes; don't make clients wait a timeout.
+		c.campaign()
+	}
 	return c
 }
 

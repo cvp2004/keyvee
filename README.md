@@ -9,7 +9,7 @@ A distributed, linearizable key-value store built on a from-scratch implementati
 |-------|-----------|--------|
 | 🥚 Egg | Single-node KV server (`Get` / `Put` / `Delete`) over the network | ✅ |
 | 1 | Raft leader election | ✅ |
-| 2 | Log replication & commit | 🚧 |
+| 2 | Log replication & commit | ✅ |
 | 3 | Persistence: WAL, snapshots, crash recovery | ⬜ |
 | 4 | Linearizable clients: dedup, leader redirect, read-index reads | ⬜ |
 | 5 | Fault-injection harness: drops, delays, reordering, partitions, crashes | ⬜ |
@@ -44,12 +44,20 @@ Every package directory has a `CLAUDE.md` with its responsibility, allowed impor
 
 ## Run it
 
+A three-node cluster on one machine (each in its own terminal, or with `&`):
+
 ```
 go build -o bin/ ./cmd/...
-bin/keyveed -addr localhost:7001 &
-bin/keyvee catch pikachu electric
-bin/keyvee dex pikachu          # electric
+P=n1=localhost:7001,n2=localhost:7002,n3=localhost:7003
+bin/keyveed -id n1 -peers $P
+bin/keyveed -id n2 -peers $P
+bin/keyveed -id n3 -peers $P
+
+bin/keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 catch pikachu electric
+bin/keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 dex pikachu   # electric
 ```
+
+A single node needs no flags: `bin/keyveed` serves on `localhost:7001`.
 
 ## CLI
 

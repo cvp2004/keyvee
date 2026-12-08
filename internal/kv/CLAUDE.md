@@ -1,7 +1,7 @@
 # internal/kv/
 
 **Responsibility:** the replicated state machine: an in-memory key → bytes map that applies committed commands.
-**Status:** ✅ Egg stage: `Store` with `Get`/`Put`/`Delete`.
+**Status:** ✅ `Store` with `Get`/`Put`/`Delete`; `Command` (`Encode`/`DecodeCommand`) and `Store.Apply` for replicated writes.
 **May import:** standard library only.
 
 ## Invariants

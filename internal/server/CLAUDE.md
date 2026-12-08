@@ -1,20 +1,23 @@
 # internal/server/
 
 **Responsibility:** the composition root. Builds and connects every component of a node, implements `api.KV`, and owns the node's lifecycle (start, run, graceful shutdown).
-**Status:** ✅ Egg stage: single node, operations run directly on `kv.Store`.
+**Status:** ✅ multi-node: writes go through Raft; reads are served by the leader.
 **May import:** `api`, `internal/kv`, `internal/raft`, `internal/storage`, `internal/transport` + standard library.
 
 ## Files
 
 | File | Contents |
 |---|---|
-| `server.go` | `Config`, `New`, `Run` |
-| `kv.go` | The `api.KV` methods: validate → run on the store → map errors to API codes |
+| `server.go` | `Config`, `New` (wires kv, raft, transport), `Run`, the `stateMachine` adapter |
+| `kv.go` | The `api.KV` methods; `apiError` maps raft and context errors to API codes |
+| `cluster_test.go` | `testCluster`: real Servers on loopback ports, with `kill` and a retrying `do` |
 
 ## Rules
 
 - **Only this package constructs and connects other packages' concrete types.** Others receive their dependencies through constructors (see `docs/CODE_STANDARDS.md` §4, dependency inversion).
-- Implements `api.KV`: validate the request, run the operation (Egg: directly on `kv.Store`; later: through Raft), and return `*api.Error` values with the right `Code`.
-- `New(cfg Config) (*Server, error)` builds everything and starts nothing. `Run(ctx) error` starts everything and blocks until `ctx` is cancelled, then shuts down in reverse order of startup.
+- Implements `api.KV`: validate → run through Raft → map errors with `apiError`. A write returns only after **this node has applied it**.
+- `NOT_LEADER` carries the leader's client address (`Peers[leaderID]`); with no known leader the answer is `UNAVAILABLE`.
+- `New(cfg Config) (*Server, error)` builds everything and starts nothing. `Run(ctx) error` starts everything and blocks until `ctx` is cancelled or a component fails, then waits for all of them.
 - Every goroutine started here is stopped before `Run` returns.
-- No global state: two `Server`s must be able to run in one process (the integration tests need this).
+- No global state: several `Server`s run in one process in the tests.
+- Tests wait on `node.Changed()`, never on sleeps.

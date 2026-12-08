@@ -14,9 +14,9 @@ Status markers: ✅ implemented · 🧩 interface/stub only · ⬜ planned.
 | `client/` | Public Go client: sends RPCs, retries, follows the leader, maps error codes to Go errors | ✅ (Egg: first endpoint only) |
 | `cmd/keyvee/` | CLI: parses arguments, calls `client`, prints results | ✅ |
 | `cmd/keyveed/` | Server binary: parses flags, starts `internal/server`, handles signals | ✅ |
-| `internal/server/` | Composition root: builds and connects every component; implements `api.KV`; owns the node's lifecycle | ✅ (Egg) |
-| `internal/kv/` | State machine: the in-memory map that applies committed commands | ✅ (Egg) |
-| `internal/raft/` | Consensus: leader election, log replication, commit, snapshots | ✅ election · ⬜ rest |
+| `internal/server/` | Composition root: builds and connects every component; implements `api.KV`; owns the node's lifecycle | ✅ |
+| `internal/kv/` | State machine: the in-memory map that applies committed commands | ✅ |
+| `internal/raft/` | Consensus: leader election, log replication, commit, snapshots | ✅ election, replication · ⬜ snapshots |
 | `internal/storage/` | Durability: write-ahead log and snapshot files | ⬜ |
 | `internal/transport/` | Networking: HTTP handlers for client RPCs and peer RPCs between nodes | ✅ |
 
@@ -78,13 +78,16 @@ keyvee catch x 5
 ### With Raft (stage 2 onward)
 
 ```
-transport → server.Put
-  → raft.Propose(command)              leader only; followers return NOT_LEADER + leader hint
-  → append to WAL (storage) and replicate to followers (transport peer RPCs)
-  → committed once a majority has persisted it
-  → applied to kv.Store in log order on every node
-  ← reply to the client after the leader applies it
+keyvee catch x 5
+  → client.Put → POST /v1/Put           any node; followers answer NOT_LEADER + leader address
+  → server.Put → raft.Node.Propose      leader appends the entry to its log
+  → AppendEntries to followers          transport.Peers, batched HTTP POSTs to /raft/v1/Messages
+  → committed once a majority has it    commitIndex advances (§5.3, §5.4.2)
+  → applied to kv.Store in log order    on every node, by the raft applier goroutine
+  ← Propose returns once the leader has applied it; the client gets 200 {}
 ```
+
+Reads (`Get`) are answered by the leader from its own `kv.Store`. Stage 4 adds a ReadIndex round so a deposed leader can't serve a stale value.
 
 ---
 

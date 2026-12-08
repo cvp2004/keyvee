@@ -174,6 +174,15 @@ func (n *Node) Propose(ctx context.Context, data []byte) error {
 	}
 }
 
+// Changed returns a channel that is closed at the node's next state change
+// (a tick, message, proposal or applied entry). Waiters re-check their
+// condition, then call Changed again.
+func (n *Node) Changed() <-chan struct{} {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.changed
+}
+
 // Status returns the node's current view of the cluster.
 func (n *Node) Status() Status {
 	n.mu.Lock()
