@@ -1,8 +1,15 @@
 # internal/server/
 
 **Responsibility:** the composition root. Builds and connects every component of a node, implements `api.KV`, and owns the node's lifecycle (start, run, graceful shutdown).
-**Status:** ⬜ not started.
+**Status:** ✅ Egg stage: single node, operations run directly on `kv.Store`.
 **May import:** `api`, `internal/kv`, `internal/raft`, `internal/storage`, `internal/transport` + standard library.
+
+## Files
+
+| File | Contents |
+|---|---|
+| `server.go` | `Config`, `New`, `Run` |
+| `kv.go` | The `api.KV` methods: validate → run on the store → map errors to API codes |
 
 ## Rules
 
