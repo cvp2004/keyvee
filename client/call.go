@@ -22,7 +22,7 @@ type rpc struct {
 func (c *Client) call(ctx context.Context, r rpc) error {
 	err := c.post(ctx, c.endpoints[0], r)
 	if errors.Is(err, context.DeadlineExceeded) {
-		return errors.Join(ErrTimeout, err)
+		return withKind(ErrTimeout, err)
 	}
 	return err
 }
@@ -43,7 +43,7 @@ func (c *Client) post(ctx context.Context, endpoint string, r rpc) error {
 
 	httpResp, err := c.http.Do(httpReq)
 	if err != nil {
-		return errors.Join(ErrUnavailable, err)
+		return withKind(ErrUnavailable, err)
 	}
 	defer func() { _ = httpResp.Body.Close() }()
 
@@ -66,11 +66,11 @@ func decodeError(r *http.Response) error {
 	apiErr := body.Error
 	switch apiErr.Code {
 	case api.CodeNotFound:
-		return errors.Join(ErrNotFound, apiErr)
+		return withKind(ErrNotFound, apiErr)
 	case api.CodeInvalidArgument:
-		return errors.Join(ErrInvalidArgument, apiErr)
+		return withKind(ErrInvalidArgument, apiErr)
 	case api.CodeUnavailable, api.CodeNotLeader:
-		return errors.Join(ErrUnavailable, apiErr)
+		return withKind(ErrUnavailable, apiErr)
 	default:
 		return apiErr
 	}

@@ -69,3 +69,14 @@ func TestInvalidKeyFailsWithoutCallingServer(t *testing.T) {
 		t.Fatalf("Delete(\"\") error = %v, want ErrInvalidArgument", err)
 	}
 }
+
+func TestErrorKeepsKindAndAPIErrorWithoutDuplicateText(t *testing.T) {
+	_, err := fakeServer(t).Get(t.Context(), "nope")
+	var apiErr *api.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != api.CodeNotFound {
+		t.Fatalf("errors.As(*api.Error) failed for %v", err)
+	}
+	if got := err.Error(); got != "no" {
+		t.Fatalf("Error() = %q, want the server message %q", got, "no")
+	}
+}

@@ -8,16 +8,6 @@ import (
 	"github.com/cvp2004/keyvee/api"
 )
 
-// Errors returned by Client methods. Check for them with errors.Is:
-//
-//	if errors.Is(err, client.ErrNotFound) { ... }
-var (
-	ErrNotFound        = errors.New("key not found")
-	ErrInvalidArgument = errors.New("invalid argument")
-	ErrUnavailable     = errors.New("cluster unavailable")
-	ErrTimeout         = errors.New("request timed out")
-)
-
 // Client talks to a keyvee cluster. It is safe for concurrent use.
 type Client struct {
 	endpoints []string // server addresses, e.g. "localhost:7001"
@@ -67,7 +57,7 @@ func (c *Client) Delete(ctx context.Context, key string) error {
 func validate(errs ...error) error {
 	for _, err := range errs {
 		if err != nil {
-			return errors.Join(ErrInvalidArgument, err)
+			return withKind(ErrInvalidArgument, err)
 		}
 	}
 	return nil
