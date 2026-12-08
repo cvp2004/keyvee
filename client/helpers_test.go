@@ -19,3 +19,7 @@ func writeJSON(t *testing.T, w http.ResponseWriter, v any) {
 		t.Errorf("encode response: %v", err)
 	}
 }
+
+func jsonEncode(w http.ResponseWriter, v any) error {
+	return json.NewEncoder(w).Encode(v)
+}

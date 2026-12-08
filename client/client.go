@@ -4,14 +4,20 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 
 	"github.com/cvp2004/keyvee/api"
 )
 
-// Client talks to a keyvee cluster. It is safe for concurrent use.
+// Client talks to a keyvee cluster. It finds the leader itself, retries on
+// other nodes when one fails, and is safe for concurrent use.
 type Client struct {
 	endpoints []string // server addresses, e.g. "localhost:7001"
 	http      *http.Client
+
+	mu     sync.Mutex
+	leader string // guarded by mu: last known leader address, or ""
+	next   int    // guarded by mu: round-robin position in endpoints
 }
 
 // New returns a Client for the cluster at the given server addresses.

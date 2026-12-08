@@ -1,7 +1,7 @@
 # client/
 
 **Responsibility:** the public Go client for a keyvee cluster. Hides the wire format and cluster details from callers.
-**Status:** ✅ Egg stage: `Get`/`Put`/`Delete` against the first endpoint.
+**Status:** ✅ `Get`/`Put`/`Delete`; finds the leader, follows `NOT_LEADER` hints, retries with back-off.
 **May import:** `api` + standard library. **Never `internal/`.**
 **Spec:** `docs/api.md` §3.
 
@@ -11,7 +11,8 @@
 |---|---|
 | `client.go` | `Client`, `New`, `Get`/`Put`/`Delete` |
 | `errors.go` | The `Err*` sentinels and `kindError`, which tags a cause with one of them |
-| `call.go` | `call`/`post`: encode, POST to `api.Path(method)`, decode, map error codes |
+| `call.go` | `call` (the retry loop), `post` (one HTTP attempt), `decodeError` |
+| `endpoints.go` | Which node to try next: the known leader, else round-robin |
 
 ## Rules
 
@@ -21,3 +22,12 @@
 - Validate input with `api.ValidateKey` / `api.ValidateValue` before sending.
 - **Cluster details stay inside:** endpoint selection, following `NOT_LEADER` leader hints, backing off on `UNAVAILABLE` and (stage 4) `client_id`/`seq` are never exposed to callers.
 - `*Client` must be safe for concurrent use. Document any field that changes after `New` with its lock.
+
+## Retry policy (`call`)
+
+| Answer | Action |
+|---|---|
+| Success, `NOT_FOUND`, `INVALID_ARGUMENT`, `INTERNAL` | Return it: these are definite |
+| `NOT_LEADER` with a new leader address | Remember it; retry there at once |
+| `UNAVAILABLE`, connection error, attempt timeout (1s) | Forget that leader; back off (20ms doubling to 1s); try the next node |
+| Caller's `ctx` ends | Return `ErrTimeout` wrapping the last error |
