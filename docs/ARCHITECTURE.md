@@ -18,7 +18,7 @@ Status markers: ✅ implemented · 🧩 interface/stub only · ⬜ planned.
 | `internal/kv/` | State machine: the in-memory map that applies committed commands | ✅ (Egg) |
 | `internal/raft/` | Consensus: leader election, log replication, commit, snapshots | ⬜ |
 | `internal/storage/` | Durability: write-ahead log and snapshot files | ⬜ |
-| `internal/transport/` | Networking: HTTP handlers for client RPCs and peer RPCs between nodes | ⬜ |
+| `internal/transport/` | Networking: HTTP handlers for client RPCs and peer RPCs between nodes | ✅ client RPCs · ⬜ peer RPCs |
 
 Package-level rules live in each directory's `CLAUDE.md`.
 
