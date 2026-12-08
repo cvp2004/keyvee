@@ -34,6 +34,9 @@ const (
 	MsgRequestVoteReply
 	MsgAppendEntries
 	MsgAppendEntriesReply
+	// MsgInstallSnapshot (§7) is answered with MsgAppendEntriesReply: the
+	// leader only needs to learn the follower's new MatchIndex.
+	MsgInstallSnapshot
 )
 
 // Entry is one log entry. An entry with empty Data is a no-op.
@@ -41,6 +44,14 @@ type Entry struct {
 	Index uint64 `json:"index"`
 	Term  uint64 `json:"term"`
 	Data  []byte `json:"data,omitempty"`
+}
+
+// Snapshot is the state machine's state after applying every entry up to
+// and including LastIncludedIndex (§7).
+type Snapshot struct {
+	LastIncludedIndex uint64 `json:"last_included_index"`
+	LastIncludedTerm  uint64 `json:"last_included_term"`
+	Data              []byte `json:"data"`
 }
 
 // Message is a Raft RPC request or reply. Fields that Type doesn't use are
@@ -74,4 +85,7 @@ type Message struct {
 	// carrying round r proves the follower accepted this leader after round r
 	// began (see read.go).
 	Round uint64 `json:"round,omitempty"`
+
+	// InstallSnapshot (§7).
+	Snapshot *Snapshot `json:"snapshot,omitempty"`
 }

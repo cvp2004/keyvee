@@ -17,11 +17,15 @@ type Sender interface {
 }
 
 // StateMachine is the application that Node applies committed entries to.
-// Node calls it from one goroutine, in log order.
+// Node calls it from one goroutine, in log order. An error from any method
+// stops the node.
 type StateMachine interface {
-	// Apply applies one committed entry with non-empty Data. An error
-	// stops the node.
+	// Apply applies one committed entry with non-empty Data.
 	Apply(e Entry) error
+	// Snapshot returns the state after every entry applied so far.
+	Snapshot() ([]byte, error)
+	// Restore replaces the state with a snapshot.
+	Restore(data []byte) error
 }
 
 // Config configures a Node. Zero durations and tick counts take defaults.
@@ -36,6 +40,10 @@ type Config struct {
 	TickInterval   time.Duration // default 50ms
 	ElectionTicks  int           // minimum election timeout in ticks; default 10
 	HeartbeatTicks int           // default 2
+
+	// SnapshotThreshold is how many applied entries the log may hold before
+	// Node snapshots the state machine and compacts the log. Default 10000.
+	SnapshotThreshold uint64
 }
 
 // Status is a snapshot of a node's view of the cluster.
@@ -57,6 +65,7 @@ type Node struct {
 	sender       Sender
 	sm           StateMachine
 	tickInterval time.Duration
+	snapEvery    uint64
 
 	mu      sync.Mutex
 	c       *core               // guarded by mu
@@ -90,14 +99,20 @@ func New(cfg Config) (*Node, error) {
 		rand:           rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())),
 		logger:         cfg.Logger,
 	})
-	records, err := cfg.Storage.Records()
+	snap, err := c.load(cfg.Storage)
 	if err != nil {
-		return nil, fmt.Errorf("raft: load state: %w", err)
-	}
-	if err := c.restore(records); err != nil {
 		return nil, err
 	}
+	var applied uint64
+	if snap != nil {
+		if err := cfg.StateMachine.Restore(snap.Data); err != nil {
+			return nil, fmt.Errorf("raft: restore snapshot: %w", err)
+		}
+		applied = snap.LastIncludedIndex
+	}
 	return &Node{
+		applied:      applied,
+		snapEvery:    cfg.SnapshotThreshold,
 		storage:      cfg.Storage,
 		sender:       cfg.Sender,
 		sm:           cfg.StateMachine,
@@ -122,6 +137,9 @@ func setDefaults(cfg *Config) {
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
+	if cfg.SnapshotThreshold == 0 {
+		cfg.SnapshotThreshold = 10000
 	}
 }
 
@@ -270,11 +288,7 @@ func (n *Node) failPending() {
 // save writes the core's unsaved records. On failure it marks the node
 // failed and wakes Run. Caller must hold n.mu.
 func (n *Node) save() error {
-	records := n.c.takeUnsaved()
-	if len(records) == 0 {
-		return nil
-	}
-	if err := n.storage.Append(records); err != nil {
+	if err := n.c.save(n.storage); err != nil {
 		n.failed = fmt.Errorf("raft: save state: %w", err)
 		close(n.stopped)
 		return n.failed

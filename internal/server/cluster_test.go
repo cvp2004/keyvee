@@ -12,6 +12,10 @@ import (
 	"github.com/cvp2004/keyvee/internal/raft"
 )
 
+// testSnapshotEvery is small so that tests exercise compaction and
+// InstallSnapshot over real HTTP.
+const testSnapshotEvery = 16
+
 // testCluster runs real Servers in one process, talking over loopback HTTP.
 type testCluster struct {
 	t       *testing.T
@@ -55,7 +59,8 @@ func listen(t *testing.T, addr string) net.Listener {
 
 func (tc *testCluster) start(id string, ln net.Listener) {
 	tc.t.Helper()
-	s, err := New(Config{ID: id, Peers: tc.addrs, DataDir: tc.dirs[id], Listener: ln, TickInterval: 2 * time.Millisecond})
+	s, err := New(Config{ID: id, Peers: tc.addrs, DataDir: tc.dirs[id], Listener: ln,
+		TickInterval: 2 * time.Millisecond, SnapshotThreshold: testSnapshotEvery})
 	if err != nil {
 		tc.t.Fatal(err)
 	}

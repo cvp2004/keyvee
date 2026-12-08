@@ -1,6 +1,7 @@
 package raft
 
 import (
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 )
@@ -55,6 +56,12 @@ type core struct {
 	// Changes to save before the outbox is sent (see persist.go).
 	hardStateChanged bool
 	unsavedEntries   []Entry
+	unsavedSnapshot  bool // snapshot changed: save it, then rewrite the WAL
+
+	// Snapshot state (snapshot.go). The log's sentinel holds its index and term.
+	snapshot         []byte         // latest snapshot data, sent to lagging followers
+	snapshotToApply  bool           // an installed snapshot awaits the applier
+	snapshotInFlight map[string]int // leader: ticks before resending a snapshot to a peer
 }
 
 func newCore(cfg coreConfig) *core {
@@ -71,6 +78,26 @@ func newCore(cfg coreConfig) *core {
 	return c
 }
 
+// load restores saved state from st. It returns the saved snapshot, which
+// the state machine must restore before applying anything, or nil.
+func (c *core) load(st Storage) (*Snapshot, error) {
+	snap, err := loadSnapshot(st)
+	if err != nil {
+		return nil, err
+	}
+	if snap != nil {
+		c.log.reset(snap.LastIncludedIndex, snap.LastIncludedTerm)
+		c.snapshot = snap.Data
+		c.commitIndex = snap.LastIncludedIndex
+		c.lastApplied = snap.LastIncludedIndex
+	}
+	records, err := st.Records()
+	if err != nil {
+		return nil, fmt.Errorf("raft: load wal: %w", err)
+	}
+	return snap, c.restore(records)
+}
+
 // tick advances the logical clock by one tick.
 func (c *core) tick() {
 	if len(c.peers) == 0 && c.role != Leader {
@@ -79,6 +106,9 @@ func (c *core) tick() {
 		return
 	}
 	if c.role == Leader {
+		for p, ticks := range c.snapshotInFlight {
+			c.snapshotInFlight[p] = max(ticks-1, 0)
+		}
 		c.heartbeatElapsed++
 		if c.heartbeatElapsed >= c.heartbeatTicks {
 			c.heartbeatElapsed = 0
@@ -100,7 +130,7 @@ func (c *core) step(m Message) {
 	if m.Term > c.currentTerm {
 		// §5.1: a higher term always wins. Only an AppendEntries names the leader.
 		leader := ""
-		if m.Type == MsgAppendEntries {
+		if m.Type == MsgAppendEntries || m.Type == MsgInstallSnapshot {
 			leader = m.From
 		}
 		c.becomeFollower(m.Term, leader)
@@ -118,6 +148,8 @@ func (c *core) step(m Message) {
 		c.handleAppendEntries(m)
 	case MsgAppendEntriesReply:
 		c.handleAppendReply(m)
+	case MsgInstallSnapshot:
+		c.handleInstallSnapshot(m)
 	}
 }
 
@@ -127,7 +159,7 @@ func (c *core) rejectStale(m Message) {
 	switch m.Type {
 	case MsgRequestVote:
 		c.send(Message{Type: MsgRequestVoteReply, To: m.From})
-	case MsgAppendEntries:
+	case MsgAppendEntries, MsgInstallSnapshot:
 		c.send(Message{Type: MsgAppendEntriesReply, To: m.From})
 	}
 }
@@ -154,6 +186,7 @@ func (c *core) becomeLeader() {
 	c.nextIndex = map[string]uint64{}
 	c.matchIndex = map[string]uint64{}
 	c.acks = map[string]uint64{}
+	c.snapshotInFlight = map[string]int{}
 	for _, p := range c.peers {
 		c.nextIndex[p] = c.log.lastIndex() + 1
 		c.matchIndex[p] = 0
@@ -209,13 +242,19 @@ func (c *core) propose(data []byte) (index, term uint64, err error) {
 	return e.Index, e.Term, nil
 }
 
-// takeCommitted returns the entries committed since the last call, in order,
-// and marks them applied.
-func (c *core) takeCommitted() []Entry {
+// takeCommitted returns what the state machine must apply next, in order: an
+// installed snapshot (or nil), then the entries committed since the last
+// call. It marks them applied.
+func (c *core) takeCommitted() (*Snapshot, []Entry) {
+	var snap *Snapshot
+	if c.snapshotToApply {
+		snap = &Snapshot{LastIncludedIndex: c.log.entries[0].Index, LastIncludedTerm: c.log.entries[0].Term, Data: c.snapshot}
+		c.snapshotToApply = false
+	}
 	if c.commitIndex <= c.lastApplied {
-		return nil
+		return snap, nil
 	}
 	entries := c.log.slice(c.lastApplied+1, int(c.commitIndex-c.lastApplied))
 	c.lastApplied = c.commitIndex
-	return entries
+	return snap, entries
 }

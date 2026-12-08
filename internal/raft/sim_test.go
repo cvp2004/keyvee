@@ -1,6 +1,7 @@
 package raft
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
@@ -23,8 +24,9 @@ type sim struct {
 	group    map[string]int  // partition group per node; only equal groups can talk
 	down     map[string]bool // crashed nodes neither tick nor receive
 
-	dropRate float64 // probability that a message is lost
-	maxDelay int     // messages arrive 1..maxDelay+1 ticks after being sent
+	dropRate      float64 // probability that a message is lost
+	snapshotEvery uint64  // compact a node's log every this many applied entries; 0 = never
+	maxDelay      int     // messages arrive 1..maxDelay+1 ticks after being sent
 
 	leaderOf  map[uint64]string  // term → leader, to check election safety
 	applied   map[string][]Entry // per node: entries applied, in order
@@ -73,9 +75,12 @@ func (s *sim) newNode(id string) *core {
 		rand:           rand.New(rand.NewPCG(s.rng.Uint64(), 0)),
 		logger:         slog.New(slog.DiscardHandler),
 	})
-	records, _ := s.disks[id].Records()
-	if err := c.restore(records); err != nil {
-		s.t.Fatalf("restore %s: %v", id, err)
+	snap, err := c.load(s.disks[id])
+	if err != nil {
+		s.t.Fatalf("load %s: %v", id, err)
+	}
+	if snap != nil {
+		s.installSnapshot(id, snap)
 	}
 	return c
 }
@@ -85,8 +90,8 @@ func (s *sim) crash(id string) { s.down[id] = true }
 
 // restart rebuilds node id from its saved state, with a fresh state machine.
 func (s *sim) restart(id string) {
-	s.nodes[id] = s.newNode(id)
 	s.applied[id] = nil
+	s.nodes[id] = s.newNode(id)
 	s.down[id] = false
 }
 
@@ -202,11 +207,48 @@ func (s *sim) others(id string) []string {
 // afterStep saves a node's changes, then collects its outgoing messages and
 // applies what it committed: the same order Node uses.
 func (s *sim) afterStep(id string) {
-	if err := s.disks[id].Append(s.nodes[id].takeUnsaved()); err != nil {
+	c := s.nodes[id]
+	if err := c.save(s.disks[id]); err != nil {
 		s.t.Fatal(err)
 	}
 	s.collect(id)
-	for _, e := range s.nodes[id].takeCommitted() {
+	snap, entries := c.takeCommitted()
+	if snap != nil {
+		s.installSnapshot(id, snap)
+	}
+	for _, e := range entries {
+		s.apply(id, e)
+	}
+	s.maybeCompact(id)
+}
+
+// maybeCompact snapshots node id like Node does: its state machine state is
+// the list of entries it applied, encoded as JSON.
+func (s *sim) maybeCompact(id string) {
+	c := s.nodes[id]
+	if s.snapshotEvery == 0 || c.lastApplied-c.log.entries[0].Index < s.snapshotEvery {
+		return
+	}
+	data, err := json.Marshal(s.applied[id])
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	c.compact(c.lastApplied, data)
+	if err := c.save(s.disks[id]); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// installSnapshot replaces node id's state machine with snap, checking it
+// against what other nodes applied.
+func (s *sim) installSnapshot(id string, snap *Snapshot) {
+	s.t.Helper()
+	var entries []Entry
+	if err := json.Unmarshal(snap.Data, &entries); err != nil {
+		s.t.Fatalf("%s: bad snapshot: %v", id, err)
+	}
+	s.applied[id] = nil
+	for _, e := range entries {
 		s.apply(id, e)
 	}
 }

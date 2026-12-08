@@ -13,6 +13,12 @@ type Storage interface {
 	Append(records [][]byte) error
 	// Records returns all records, oldest first.
 	Records() ([][]byte, error)
+	// Rewrite atomically replaces all records.
+	Rewrite(records [][]byte) error
+	// Snapshot returns the saved snapshot, or nil if there is none.
+	Snapshot() ([]byte, error)
+	// SaveSnapshot atomically replaces the saved snapshot.
+	SaveSnapshot(data []byte) error
 }
 
 // Record kinds. The WAL is a sequence of these; replaying it in order
@@ -79,7 +85,10 @@ func (c *core) restoreEntry(r []byte) error {
 	if err != nil {
 		return err
 	}
-	if e.Index < c.log.firstIndex() || e.Index > c.log.lastIndex()+1 {
+	if e.Index < c.log.firstIndex() {
+		return nil // covered by the snapshot; written before the WAL was rewritten
+	}
+	if e.Index > c.log.lastIndex()+1 {
 		return fmt.Errorf("%w: entry %d does not follow log ending at %d", errBadRecord, e.Index, c.log.lastIndex())
 	}
 	c.log.truncateAfter(e.Index - 1)
@@ -116,4 +125,54 @@ func decodeEntry(r []byte) (Entry, error) {
 		e.Data = append([]byte(nil), r[17:]...)
 	}
 	return e, nil
+}
+
+// save writes everything the core changed to st. After a new snapshot it
+// saves the snapshot, then rewrites the WAL with what the snapshot doesn't
+// cover. A crash between the two leaves the new snapshot and the old WAL,
+// whose covered entries restore skips.
+func (c *core) save(st Storage) error {
+	if !c.unsavedSnapshot {
+		records := c.takeUnsaved()
+		if len(records) == 0 {
+			return nil
+		}
+		return st.Append(records)
+	}
+	sentinel := c.log.entries[0]
+	if err := st.SaveSnapshot(encodeSnapshot(sentinel.Index, sentinel.Term, c.snapshot)); err != nil {
+		return err
+	}
+	records := [][]byte{encodeHardState(c.currentTerm, c.votedFor)}
+	for _, e := range c.log.entries[1:] {
+		records = append(records, encodeEntry(e))
+	}
+	if err := st.Rewrite(records); err != nil {
+		return err
+	}
+	c.unsavedSnapshot = false
+	c.hardStateChanged = false
+	c.unsavedEntries = nil
+	return nil
+}
+
+func loadSnapshot(st Storage) (*Snapshot, error) {
+	data, err := st.Snapshot()
+	if err != nil || data == nil {
+		return nil, err
+	}
+	if len(data) < 16 {
+		return nil, fmt.Errorf("%w: snapshot", errBadRecord)
+	}
+	return &Snapshot{
+		LastIncludedIndex: binary.LittleEndian.Uint64(data[0:8]),
+		LastIncludedTerm:  binary.LittleEndian.Uint64(data[8:16]),
+		Data:              data[16:],
+	}, nil
+}
+
+func encodeSnapshot(index, term uint64, data []byte) []byte {
+	b := binary.LittleEndian.AppendUint64(nil, index)
+	b = binary.LittleEndian.AppendUint64(b, term)
+	return append(b, data...)
 }

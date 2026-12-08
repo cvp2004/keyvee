@@ -17,6 +17,10 @@ func (c *core) broadcastAppend() {
 // sendAppend sends p the entries from nextIndex[p] onwards.
 func (c *core) sendAppend(p string) {
 	prev := c.nextIndex[p] - 1
+	if prev < c.log.entries[0].Index {
+		c.sendSnapshot(p)
+		return
+	}
 	prevTerm, _ := c.log.term(prev)
 	c.send(Message{
 		Type:         MsgAppendEntries,
@@ -33,6 +37,7 @@ func (c *core) sendAppend(p string) {
 func (c *core) handleAppendEntries(m Message) {
 	// A candidate that hears from the leader of its own term steps down (§5.2).
 	c.becomeFollower(m.Term, m.From)
+	m = c.skipSnapshotted(m)
 
 	if t, ok := c.log.term(m.PrevLogIndex); !ok || t != m.PrevLogTerm {
 		c.send(Message{Type: MsgAppendEntriesReply, To: m.From, ConflictIndex: c.conflictIndex(m.PrevLogIndex), Round: m.Round})
@@ -85,6 +90,7 @@ func (c *core) handleAppendReply(m Message) {
 	p := m.From
 	// Any reply in our term, even a rejection, shows p accepted us as leader.
 	c.recordAck(p, m.Round)
+	delete(c.snapshotInFlight, p)
 	if !m.Success {
 		// Only move backwards: a stale reject must not undo progress.
 		if m.ConflictIndex < c.nextIndex[p] {
@@ -115,4 +121,18 @@ func (c *core) maybeCommit() {
 	if t, _ := c.log.term(n); n > c.commitIndex && t == c.currentTerm {
 		c.commitIndex = n
 	}
+}
+
+// skipSnapshotted drops entries this node has already compacted into its
+// snapshot. They are committed, so they match the leader's (§5.4), and the
+// consistency check moves to the snapshot's last entry.
+func (c *core) skipSnapshotted(m Message) Message {
+	sentinel := c.log.entries[0]
+	if m.PrevLogIndex >= sentinel.Index {
+		return m
+	}
+	skip := min(sentinel.Index-m.PrevLogIndex, uint64(len(m.Entries)))
+	m.Entries = m.Entries[skip:]
+	m.PrevLogIndex, m.PrevLogTerm = sentinel.Index, sentinel.Term
+	return m
 }

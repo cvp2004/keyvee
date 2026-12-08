@@ -35,6 +35,8 @@ type Config struct {
 	TickInterval   time.Duration
 	ElectionTicks  int
 	HeartbeatTicks int
+	// SnapshotThreshold: applied entries kept in the log before compaction.
+	SnapshotThreshold uint64
 }
 
 // Server is one keyvee node. It implements api.KV.
@@ -71,15 +73,16 @@ func New(cfg Config) (*Server, error) {
 	}
 	s := &Server{cfg: cfg, disk: disk, store: kv.New(), peers: transport.NewPeers(others)}
 	node, err := raft.New(raft.Config{
-		ID:             cfg.ID,
-		Peers:          otherIDs,
-		Storage:        disk,
-		Sender:         s.peers,
-		StateMachine:   stateMachine{s.store},
-		Logger:         cfg.Logger.With("node", cfg.ID),
-		TickInterval:   cfg.TickInterval,
-		ElectionTicks:  cfg.ElectionTicks,
-		HeartbeatTicks: cfg.HeartbeatTicks,
+		ID:                cfg.ID,
+		Peers:             otherIDs,
+		Storage:           disk,
+		Sender:            s.peers,
+		StateMachine:      stateMachine{s.store},
+		Logger:            cfg.Logger.With("node", cfg.ID),
+		TickInterval:      cfg.TickInterval,
+		ElectionTicks:     cfg.ElectionTicks,
+		HeartbeatTicks:    cfg.HeartbeatTicks,
+		SnapshotThreshold: cfg.SnapshotThreshold,
 	})
 	if err != nil {
 		_ = disk.Close()
@@ -142,6 +145,9 @@ func (m stateMachine) Apply(e raft.Entry) error {
 	}
 	return m.store.Apply(c)
 }
+
+func (m stateMachine) Snapshot() ([]byte, error) { return m.store.Snapshot() }
+func (m stateMachine) Restore(data []byte) error { return m.store.Restore(data) }
 
 // errNoLeader is reported when no node is known to lead.
 var errNoLeader = errors.New("no leader elected yet")

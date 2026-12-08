@@ -101,6 +101,7 @@ func TestRandomFaultsNeverBreakSafety(t *testing.T) {
 		s := newSim(t, 5, seed)
 		s.dropRate = 0.05
 		s.maxDelay = 4
+		s.snapshotEvery = 8
 		for round := range 40 {
 			if round%10 == 0 {
 				s.partition(randomPartition(s)...)

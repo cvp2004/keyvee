@@ -10,7 +10,7 @@ A distributed, linearizable key-value store built on a from-scratch implementati
 | 🥚 Egg | Single-node KV server (`Get` / `Put` / `Delete`) over the network | ✅ |
 | 1 | Raft leader election | ✅ |
 | 2 | Log replication & commit | ✅ |
-| 3 | Persistence: WAL, snapshots, crash recovery | 🚧 |
+| 3 | Persistence: WAL, snapshots, crash recovery | ✅ |
 | 4 | Linearizable clients: dedup, leader redirect, read-index reads | 🚧 |
 | 5 | Fault-injection harness: drops, delays, reordering, partitions, crashes | ⬜ |
 | ✨ | Stretch: membership changes, sharding across multiple Raft groups, metrics | ⬜ |

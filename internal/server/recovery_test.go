@@ -63,3 +63,21 @@ func TestRestartedFollowerCatchesUp(t *testing.T) {
 	waitForValue(t, tc.servers[follower], "b", "2")
 	waitForValue(t, tc.servers[follower], "a", "1")
 }
+
+func TestFollowerFarBehindCatchesUpBySnapshot(t *testing.T) {
+	tc, ctx := startCluster(t, 3), testContext(t)
+	follower := tc.ids[0]
+	if follower == tc.leader() {
+		follower = tc.ids[1]
+	}
+	tc.kill(follower)
+	for i := range 5 * testSnapshotEvery {
+		if err := tc.put(ctx, fmt.Sprint("k", i), fmt.Sprint(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tc.restart(follower)
+	last := fmt.Sprint(5*testSnapshotEvery - 1)
+	waitForValue(t, tc.servers[follower], "k"+last, last)
+	waitForValue(t, tc.servers[follower], "k0", "0")
+}

@@ -2,6 +2,7 @@ package raft
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -37,6 +38,18 @@ func (s netSender) Send(m Message) {
 type recorder struct {
 	mu   sync.Mutex
 	data []string // guarded by mu
+}
+
+func (r *recorder) Snapshot() ([]byte, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return json.Marshal(r.data)
+}
+
+func (r *recorder) Restore(data []byte) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return json.Unmarshal(data, &r.data)
 }
 
 func (r *recorder) Apply(e Entry) error {
@@ -195,5 +208,43 @@ func TestNodeStopsWhenStorageFails(t *testing.T) {
 	defer cancel()
 	if err := n.Run(ctx); err == nil || ctx.Err() != nil {
 		t.Fatalf("Run = %v (ctx %v), want a storage error before the deadline", err, ctx.Err())
+	}
+}
+
+func TestNodeSnapshotsAndRestartsFromSnapshot(t *testing.T) {
+	disk, sm := &memStorage{}, &recorder{}
+	cfg := Config{ID: "n1", Storage: disk, Sender: netSender{&chanNet{}}, StateMachine: sm,
+		TickInterval: time.Millisecond, SnapshotThreshold: 5}
+	n, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- n.Run(ctx) }()
+	if err := n.waitFor(ctx, func(c *core) (bool, error) { return c.role == Leader, nil }); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 23 {
+		if err := n.Propose(t.Context(), fmt.Appendf(nil, "%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if snap, _ := disk.Snapshot(); snap == nil {
+		t.Fatal("no snapshot was saved")
+	}
+
+	cfg.StateMachine = &recorder{}
+	if _, err := New(cfg); err != nil {
+		t.Fatal(err)
+	}
+	// Snapshots happen every 5 entries; index 1 is the leader's no-op. The
+	// last snapshot is at index 20 or later, so it holds at least 19 values.
+	if got := len(cfg.StateMachine.(*recorder).applied()); got < 19 {
+		t.Fatalf("restored state machine has %d values, want at least 19 from the snapshot", got)
 	}
 }

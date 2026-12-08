@@ -59,6 +59,19 @@ func (l *raftLog) firstIndexOfTerm(i uint64) uint64 {
 	return i
 }
 
+// compact discards entries up to and including index, which must be in the
+// log. The sentinel then records index and its term.
+func (l *raftLog) compact(index uint64) {
+	t, _ := l.term(index)
+	rest := l.entries[index-l.entries[0].Index+1:]
+	l.entries = append([]Entry{{Index: index, Term: t}}, rest...)
+}
+
+// reset discards every entry and starts the log after (index, term).
+func (l *raftLog) reset(index, term uint64) {
+	l.entries = []Entry{{Index: index, Term: term}}
+}
+
 // isUpToDate reports whether a log ending at (lastIndex, lastTerm) is at least
 // as up-to-date as this one (§5.4.1).
 func (l *raftLog) isUpToDate(lastIndex, lastTerm uint64) bool {

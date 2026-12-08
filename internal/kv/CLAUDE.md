@@ -1,7 +1,7 @@
 # internal/kv/
 
 **Responsibility:** the replicated state machine: an in-memory key → bytes map that applies committed commands.
-**Status:** ✅ `Store` with `Get`/`Put`/`Delete`; `Command` (`Encode`/`DecodeCommand`) and `Store.Apply` for replicated writes.
+**Status:** ✅ `Store` (`Get`/`Put`/`Delete`), `Command` + `Store.Apply` for replicated writes, `Snapshot`/`Restore`.
 **May import:** standard library only.
 
 ## Invariants
@@ -13,4 +13,4 @@
 ## Rules
 
 - No knowledge of HTTP, Raft or `api` types. Return package-level sentinels (e.g. `ErrNotFound`). `internal/server` maps them to API codes.
-- Snapshot/restore methods arrive in stage 3. Don't add them earlier.
+- `Snapshot`/`Restore` encode the whole map as JSON. `Restore` replaces all state; raft calls it only from its applier goroutine.
