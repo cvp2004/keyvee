@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+
+	"github.com/cvp2004/keyvee/api"
 )
 
 // Errors returned by Client methods. Check for them with errors.Is:
@@ -15,9 +17,6 @@ var (
 	ErrUnavailable     = errors.New("cluster unavailable")
 	ErrTimeout         = errors.New("request timed out")
 )
-
-// errNotImplemented is returned by the stubs below until they are written.
-var errNotImplemented = errors.New("client: not implemented yet")
 
 // Client talks to a keyvee cluster. It is safe for concurrent use.
 type Client struct {
@@ -38,20 +37,38 @@ func New(endpoints []string) (*Client, error) {
 
 // Get returns the value stored under key, or ErrNotFound if there is none.
 func (c *Client) Get(ctx context.Context, key string) ([]byte, error) {
-	// TODO(egg): validate the key (api.ValidateKey), POST api.GetRequest to
-	// api.Path(api.MethodGet), decode api.GetResponse, and map api error
-	// codes to the Err* values above.
-	return nil, errNotImplemented
+	if err := validate(api.ValidateKey(key)); err != nil {
+		return nil, err
+	}
+	var resp api.GetResponse
+	if err := c.call(ctx, rpc{api.MethodGet, &api.GetRequest{Key: key}, &resp}); err != nil {
+		return nil, err
+	}
+	return resp.Value, nil
 }
 
 // Put stores value under key, replacing any existing value.
 func (c *Client) Put(ctx context.Context, key string, value []byte) error {
-	// TODO(egg): same pattern as Get, with api.PutRequest / api.PutResponse.
-	return errNotImplemented
+	if err := validate(api.ValidateKey(key), api.ValidateValue(value)); err != nil {
+		return err
+	}
+	return c.call(ctx, rpc{api.MethodPut, &api.PutRequest{Key: key, Value: value}, &api.PutResponse{}})
 }
 
 // Delete removes key. Deleting a key that doesn't exist is not an error.
 func (c *Client) Delete(ctx context.Context, key string) error {
-	// TODO(egg): same pattern as Get, with api.DeleteRequest / api.DeleteResponse.
-	return errNotImplemented
+	if err := validate(api.ValidateKey(key)); err != nil {
+		return err
+	}
+	return c.call(ctx, rpc{api.MethodDelete, &api.DeleteRequest{Key: key}, &api.DeleteResponse{}})
+}
+
+// validate returns the first non-nil error, wrapped as ErrInvalidArgument.
+func validate(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return errors.Join(ErrInvalidArgument, err)
+		}
+	}
+	return nil
 }
