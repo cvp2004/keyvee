@@ -1,8 +1,50 @@
 package server
 
 import (
+	"fmt"
 	"testing"
 )
+
+func TestSingleNodeKeepsDataAcrossRestart(t *testing.T) {
+	tc, ctx := startCluster(t, 1), testContext(t)
+	if err := tc.put(ctx, "squirtle", "water"); err != nil {
+		t.Fatal(err)
+	}
+	tc.kill("n1")
+	tc.restart("n1")
+
+	if got, err := tc.get(ctx, "squirtle"); err != nil || got != "water" {
+		t.Fatalf("Get after restart = %q, %v; want water", got, err)
+	}
+}
+
+// TestWholeClusterRestartKeepsData is a regression test: before ReadIndex, a
+// leader elected after a full restart answered Get from its still-empty
+// store, before re-applying the log, and reported committed keys missing.
+func TestWholeClusterRestartKeepsData(t *testing.T) {
+	tc, ctx := startCluster(t, 3), testContext(t)
+	for i := range 20 {
+		if err := tc.put(ctx, fmt.Sprint("k", i), fmt.Sprint(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tc.del(ctx, "k7"); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range tc.ids {
+		tc.kill(id)
+	}
+	for _, id := range tc.ids {
+		tc.restart(id)
+	}
+
+	if got, err := tc.get(ctx, "k19"); err != nil || got != "19" {
+		t.Fatalf("Get(k19) after restart = %q, %v; want 19", got, err)
+	}
+	if _, err := tc.get(ctx, "k7"); err == nil {
+		t.Fatal("deleted key k7 came back after restart")
+	}
+}
 
 func TestRestartedFollowerCatchesUp(t *testing.T) {
 	tc, ctx := startCluster(t, 3), testContext(t)

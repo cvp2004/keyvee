@@ -25,6 +25,7 @@ func (c *core) sendAppend(p string) {
 		PrevLogTerm:  prevTerm,
 		Entries:      c.log.slice(prev+1, maxEntriesPerMessage),
 		LeaderCommit: c.commitIndex,
+		Round:        c.readRound,
 	})
 }
 
@@ -34,7 +35,7 @@ func (c *core) handleAppendEntries(m Message) {
 	c.becomeFollower(m.Term, m.From)
 
 	if t, ok := c.log.term(m.PrevLogIndex); !ok || t != m.PrevLogTerm {
-		c.send(Message{Type: MsgAppendEntriesReply, To: m.From, ConflictIndex: c.conflictIndex(m.PrevLogIndex)})
+		c.send(Message{Type: MsgAppendEntriesReply, To: m.From, ConflictIndex: c.conflictIndex(m.PrevLogIndex), Round: m.Round})
 		return
 	}
 	c.appendFromLeader(m.Entries)
@@ -43,7 +44,7 @@ func (c *core) handleAppendEntries(m Message) {
 	if m.LeaderCommit > c.commitIndex {
 		c.commitIndex = min(m.LeaderCommit, lastNew)
 	}
-	c.send(Message{Type: MsgAppendEntriesReply, To: m.From, Success: true, MatchIndex: lastNew})
+	c.send(Message{Type: MsgAppendEntriesReply, To: m.From, Success: true, MatchIndex: lastNew, Round: m.Round})
 }
 
 // conflictIndex tells the leader where to retry after a failed consistency
@@ -82,6 +83,8 @@ func (c *core) handleAppendReply(m Message) {
 		return
 	}
 	p := m.From
+	// Any reply in our term, even a rejection, shows p accepted us as leader.
+	c.recordAck(p, m.Round)
 	if !m.Success {
 		// Only move backwards: a stale reject must not undo progress.
 		if m.ConflictIndex < c.nextIndex[p] {

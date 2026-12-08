@@ -47,6 +47,8 @@ type core struct {
 	// Leader only (Figure 2), reset on election.
 	nextIndex  map[string]uint64
 	matchIndex map[string]uint64
+	acks       map[string]uint64 // highest ReadIndex round each peer echoed
+	readRound  uint64            // current ReadIndex round (read.go)
 
 	msgs []Message // outbox: to be sent by the caller
 
@@ -151,6 +153,7 @@ func (c *core) becomeLeader() {
 	c.heartbeatElapsed = 0
 	c.nextIndex = map[string]uint64{}
 	c.matchIndex = map[string]uint64{}
+	c.acks = map[string]uint64{}
 	for _, p := range c.peers {
 		c.nextIndex[p] = c.log.lastIndex() + 1
 		c.matchIndex[p] = 0

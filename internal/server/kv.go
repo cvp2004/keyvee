@@ -12,16 +12,16 @@ import (
 // Compile-time check that *Server implements api.KV.
 var _ api.KV = (*Server)(nil)
 
-// Get implements api.KV. Only the leader serves reads.
-func (s *Server) Get(_ context.Context, req *api.GetRequest) (*api.GetResponse, error) {
+// Get implements api.KV. It is linearizable: only a leader that has just
+// confirmed its leadership answers, and only after applying every write
+// committed before the read arrived (raft.Node.ReadIndex).
+func (s *Server) Get(ctx context.Context, req *api.GetRequest) (*api.GetResponse, error) {
 	if err := api.ValidateKey(req.Key); err != nil {
 		return nil, err
 	}
-	if st := s.node.Status(); st.Role != raft.Leader {
-		return nil, s.apiError(raft.ErrNotLeader)
+	if err := s.readBarrier(ctx); err != nil {
+		return nil, err
 	}
-	// TODO(stage-4): confirm leadership with a ReadIndex round first. A
-	// deposed leader that hasn't noticed yet can serve a stale value here.
 	v, err := s.store.Get(req.Key)
 	if errors.Is(err, kv.ErrNotFound) {
 		return nil, api.Errorf(api.CodeNotFound, "key %q not found", req.Key)
@@ -57,6 +57,15 @@ func (s *Server) Delete(ctx context.Context, req *api.DeleteRequest) (*api.Delet
 	return &api.DeleteResponse{}, nil
 }
 
+// readBarrier returns once this node may answer a read from its store.
+func (s *Server) readBarrier(ctx context.Context) error {
+	index, err := s.node.ReadIndex(ctx)
+	if err != nil {
+		return s.apiError(err)
+	}
+	return s.apiError(s.node.WaitApplied(ctx, index))
+}
+
 // replicate commits c through Raft and waits until this node has applied it.
 func (s *Server) replicate(ctx context.Context, c kv.Command) error {
 	data, err := c.Encode()
@@ -80,7 +89,7 @@ func (s *Server) apiError(err error) error {
 		return &api.Error{Code: api.CodeNotLeader, Message: "this node is not the leader", Leader: s.cfg.Peers[leader]}
 	case errors.Is(err, raft.ErrDropped), errors.Is(err, raft.ErrStopped),
 		errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		return api.Errorf(api.CodeUnavailable, "write not confirmed: %v", err)
+		return api.Errorf(api.CodeUnavailable, "not confirmed by a majority: %v", err)
 	default:
 		return err
 	}

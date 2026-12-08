@@ -1,7 +1,7 @@
 # internal/raft/
 
 **Responsibility:** Raft consensus, written from scratch: leader election, log replication, commit, and (stage 3) snapshots.
-**Status:** ✅ stages 1–3a: leader election, log replication, commit, persistence and restart; `Node` runs a core with a real clock.
+**Status:** ✅ leader election, log replication, commit, persistence and restart, ReadIndex reads; `Node` runs a core with a real clock.
 **May import:** standard library only.
 **Spec:** the Raft paper, especially Figure 2. When code and paper disagree, the code is wrong unless a comment explains why.
 
@@ -21,6 +21,7 @@
 | `node.go` | `Node`: public API (`Propose`, `Step`, `Status`, `Run`), `Sender`, `StateMachine` |
 | `apply.go` | The applier goroutine: applies committed entries, resolves waiting proposals |
 | `persist.go` | `Storage` interface; WAL record encoding; `takeUnsaved`, `restore` |
+| `read.go` | ReadIndex (dissertation §6.4): `canServeReads`, `startRead`, `confirmedRound` |
 
 ## Rules
 

@@ -69,4 +69,9 @@ type Message struct {
 	// term at a time instead of one entry per round trip (end of §5.3).
 	MatchIndex    uint64 `json:"match_index,omitempty"`
 	ConflictIndex uint64 `json:"conflict_index,omitempty"`
+
+	// Round is the leader's ReadIndex round, echoed in the reply. A reply
+	// carrying round r proves the follower accepted this leader after round r
+	// began (see read.go).
+	Round uint64 `json:"round,omitempty"`
 }

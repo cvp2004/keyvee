@@ -287,3 +287,62 @@ func (n *Node) failure() error {
 	defer n.mu.Unlock()
 	return n.failed
 }
+
+// ReadIndex returns an index such that, once the state machine has applied
+// it (see WaitApplied), reading local state is linearizable. It first
+// confirms leadership with a majority (read.go). Followers get ErrNotLeader.
+func (n *Node) ReadIndex(ctx context.Context) (uint64, error) {
+	err := n.waitFor(ctx, func(c *core) (bool, error) {
+		if c.role != Leader {
+			return false, ErrNotLeader
+		}
+		return c.canServeReads(), nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	var round, index, term uint64
+	n.update(func(c *core) {
+		if !c.canServeReads() {
+			err = ErrNotLeader
+			return
+		}
+		round, index = c.startRead()
+		term = c.currentTerm
+	})
+	if err != nil {
+		return 0, err
+	}
+	err = n.waitFor(ctx, func(c *core) (bool, error) {
+		if c.role != Leader || c.currentTerm != term {
+			return false, ErrNotLeader
+		}
+		return c.confirmedRound() >= round, nil
+	})
+	return index, err
+}
+
+// WaitApplied blocks until the state machine has applied index.
+func (n *Node) WaitApplied(ctx context.Context, index uint64) error {
+	return n.waitFor(ctx, func(*core) (bool, error) { return n.applied >= index, nil })
+}
+
+// waitFor blocks until cond reports true or an error, re-checking it under
+// n.mu after every state change. The channel is taken under the same lock
+// as the check, so no change can slip in between.
+func (n *Node) waitFor(ctx context.Context, cond func(c *core) (bool, error)) error {
+	for {
+		n.mu.Lock()
+		ok, err := cond(n.c)
+		changed := n.changed
+		n.mu.Unlock()
+		if err != nil || ok {
+			return err
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}

@@ -87,7 +87,18 @@ keyvee catch x 5
   ← Propose returns once the leader has applied it; the client gets 200 {}
 ```
 
-Reads (`Get`) are answered by the leader from its own `kv.Store`. Stage 4 adds a ReadIndex round so a deposed leader can't serve a stale value.
+### Reads (ReadIndex)
+
+```
+keyvee dex x
+  → server.Get → raft.Node.ReadIndex   leader only; it must have committed an entry of its own term
+  → readIndex = commitIndex; heartbeat round r to all peers
+  → a majority echoes round r          proves it was still leader when the read arrived
+  → WaitApplied(readIndex)             the local store now holds every acknowledged write
+  ← value from kv.Store
+```
+
+Reads write nothing to the log, so they cost one heartbeat round trip, not a disk write.
 
 ---
 
