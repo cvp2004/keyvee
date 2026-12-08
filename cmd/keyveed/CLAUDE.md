@@ -1,7 +1,7 @@
 # cmd/keyveed/
 
 **Responsibility:** the `keyveed` server binary. Parses flags into a config, runs `internal/server`, stops on a signal.
-**Status:** ✅ `-id`, `-peers`; logs to stderr.
+**Status:** ✅ `-id`, `-peers`, `-data-dir` (default `data/<id>`); logs to stderr.
 **May import:** `internal/server` + standard library.
 
 ## Rules

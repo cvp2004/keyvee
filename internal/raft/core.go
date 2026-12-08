@@ -49,6 +49,10 @@ type core struct {
 	matchIndex map[string]uint64
 
 	msgs []Message // outbox: to be sent by the caller
+
+	// Changes to save before the outbox is sent (see persist.go).
+	hardStateChanged bool
+	unsavedEntries   []Entry
 }
 
 func newCore(cfg coreConfig) *core {
@@ -62,15 +66,16 @@ func newCore(cfg coreConfig) *core {
 		log:            newLog(),
 	}
 	c.resetElectionTimer()
-	if len(c.peers) == 0 {
-		// A lone node needs no votes; don't make clients wait a timeout.
-		c.campaign()
-	}
 	return c
 }
 
 // tick advances the logical clock by one tick.
 func (c *core) tick() {
+	if len(c.peers) == 0 && c.role != Leader {
+		// A lone node needs no votes; don't make clients wait a timeout.
+		c.campaign()
+		return
+	}
 	if c.role == Leader {
 		c.heartbeatElapsed++
 		if c.heartbeatElapsed >= c.heartbeatTicks {
@@ -129,6 +134,7 @@ func (c *core) becomeFollower(term uint64, leader string) {
 	if term > c.currentTerm {
 		c.currentTerm = term
 		c.votedFor = ""
+		c.markHardStateChanged()
 	}
 	if c.role != Follower {
 		c.logger.Info("became follower", "term", term)
@@ -151,7 +157,7 @@ func (c *core) becomeLeader() {
 	}
 	// §5.4.2, §8: a leader can only count replicas for entries of its own
 	// term, so it commits a no-op to commit everything before it.
-	c.log.append(Entry{Index: c.log.lastIndex() + 1, Term: c.currentTerm})
+	c.appendEntries(Entry{Index: c.log.lastIndex() + 1, Term: c.currentTerm})
 	c.broadcastAppend()
 	c.maybeCommit()
 }
@@ -194,7 +200,7 @@ func (c *core) propose(data []byte) (index, term uint64, err error) {
 		return 0, 0, ErrNotLeader
 	}
 	e := Entry{Index: c.log.lastIndex() + 1, Term: c.currentTerm, Data: data}
-	c.log.append(e)
+	c.appendEntries(e)
 	c.broadcastAppend()
 	c.maybeCommit()
 	return e.Index, e.Term, nil

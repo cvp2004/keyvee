@@ -11,6 +11,7 @@ import (
 
 	"github.com/cvp2004/keyvee/internal/kv"
 	"github.com/cvp2004/keyvee/internal/raft"
+	"github.com/cvp2004/keyvee/internal/storage"
 	"github.com/cvp2004/keyvee/internal/transport"
 )
 
@@ -21,6 +22,9 @@ type Config struct {
 	// Peers maps every node's ID, this one's included, to the host:port it
 	// serves clients and peers on.
 	Peers map[string]string
+	// DataDir holds this node's write-ahead log and snapshot. Created if
+	// missing. Restarting with the same DataDir recovers the node's state.
+	DataDir string
 	// Listener, if set, is used instead of listening on Peers[ID]. Tests
 	// pass a listener on port 0.
 	Listener net.Listener
@@ -36,6 +40,7 @@ type Config struct {
 // Server is one keyvee node. It implements api.KV.
 type Server struct {
 	cfg   Config
+	disk  *storage.Disk
 	store *kv.Store
 	node  *raft.Node
 	peers *transport.Peers
@@ -46,8 +51,15 @@ func New(cfg Config) (*Server, error) {
 	if _, ok := cfg.Peers[cfg.ID]; !ok {
 		return nil, fmt.Errorf("server: ID %q is not in Peers", cfg.ID)
 	}
+	if cfg.DataDir == "" {
+		return nil, errors.New("server: DataDir is required")
+	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
+	disk, err := storage.Open(cfg.DataDir)
+	if err != nil {
+		return nil, err
 	}
 	others := map[string]string{}
 	var otherIDs []string
@@ -57,10 +69,11 @@ func New(cfg Config) (*Server, error) {
 			otherIDs = append(otherIDs, id)
 		}
 	}
-	s := &Server{cfg: cfg, store: kv.New(), peers: transport.NewPeers(others)}
+	s := &Server{cfg: cfg, disk: disk, store: kv.New(), peers: transport.NewPeers(others)}
 	node, err := raft.New(raft.Config{
 		ID:             cfg.ID,
 		Peers:          otherIDs,
+		Storage:        disk,
 		Sender:         s.peers,
 		StateMachine:   stateMachine{s.store},
 		Logger:         cfg.Logger.With("node", cfg.ID),
@@ -69,6 +82,7 @@ func New(cfg Config) (*Server, error) {
 		HeartbeatTicks: cfg.HeartbeatTicks,
 	})
 	if err != nil {
+		_ = disk.Close()
 		return nil, err
 	}
 	s.node = node
@@ -76,8 +90,10 @@ func New(cfg Config) (*Server, error) {
 }
 
 // Run starts the node's components and blocks until ctx is cancelled or one
-// of them fails. It stops them all before returning.
-func (s *Server) Run(ctx context.Context) error {
+// of them fails. It stops them all and closes the data directory before
+// returning; a Server can't be run twice.
+func (s *Server) Run(ctx context.Context) (err error) {
+	defer func() { err = errors.Join(err, s.disk.Close()) }()
 	ln, err := s.listen(ctx)
 	if err != nil {
 		return err

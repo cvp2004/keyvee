@@ -3,6 +3,7 @@ package raft
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"sync"
@@ -27,6 +28,7 @@ type StateMachine interface {
 type Config struct {
 	ID           string
 	Peers        []string // IDs of the other nodes
+	Storage      Storage
 	Sender       Sender
 	StateMachine StateMachine
 	Logger       *slog.Logger
@@ -51,6 +53,7 @@ type Status struct {
 // messages, and applies committed entries to the StateMachine. All methods
 // are safe for concurrent use.
 type Node struct {
+	storage      Storage
 	sender       Sender
 	sm           StateMachine
 	tickInterval time.Duration
@@ -60,6 +63,9 @@ type Node struct {
 	applied uint64              // guarded by mu: last index the state machine applied
 	pending map[uint64]proposal // guarded by mu: proposals waiting to be applied, by index
 	changed chan struct{}       // guarded by mu: closed and replaced on every state change
+	failed  error               // guarded by mu: set once if saving state fails; the node then stops
+
+	stopped chan struct{} // closed when failed is set
 
 	applyNeeded chan struct{} // buffered 1: wakes the applier
 }
@@ -72,8 +78,8 @@ type proposal struct {
 
 // New returns a Node built from cfg. It starts nothing; call Run.
 func New(cfg Config) (*Node, error) {
-	if cfg.ID == "" || cfg.Sender == nil || cfg.StateMachine == nil {
-		return nil, errors.New("raft: Config needs ID, Sender and StateMachine")
+	if cfg.ID == "" || cfg.Storage == nil || cfg.Sender == nil || cfg.StateMachine == nil {
+		return nil, errors.New("raft: Config needs ID, Storage, Sender and StateMachine")
 	}
 	setDefaults(&cfg)
 	c := newCore(coreConfig{
@@ -84,7 +90,15 @@ func New(cfg Config) (*Node, error) {
 		rand:           rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())),
 		logger:         cfg.Logger,
 	})
+	records, err := cfg.Storage.Records()
+	if err != nil {
+		return nil, fmt.Errorf("raft: load state: %w", err)
+	}
+	if err := c.restore(records); err != nil {
+		return nil, err
+	}
 	return &Node{
+		storage:      cfg.Storage,
 		sender:       cfg.Sender,
 		sm:           cfg.StateMachine,
 		tickInterval: cfg.TickInterval,
@@ -92,6 +106,7 @@ func New(cfg Config) (*Node, error) {
 		pending:      map[uint64]proposal{},
 		changed:      make(chan struct{}),
 		applyNeeded:  make(chan struct{}, 1),
+		stopped:      make(chan struct{}),
 	}, nil
 }
 
@@ -120,6 +135,9 @@ func (n *Node) Run(ctx context.Context) error {
 	applyErr := make(chan error, 1)
 	go func() { applyErr <- n.runApplier(ctx) }()
 
+	// Tick once now rather than after a full interval, so a lone node is
+	// leader by the time Run's caller sends its first request.
+	n.update(func(c *core) { c.tick() })
 	ticker := time.NewTicker(n.tickInterval)
 	defer ticker.Stop()
 	var err error
@@ -129,6 +147,10 @@ loop:
 		case <-ticker.C:
 			n.update(func(c *core) { c.tick() })
 		case err = <-applyErr:
+			break loop
+		case <-n.stopped:
+			cancel()
+			err = errors.Join(n.failure(), <-applyErr)
 			break loop
 		case <-ctx.Done():
 			cancel()
@@ -198,11 +220,21 @@ func (n *Node) Status() Status {
 	}
 }
 
-// update runs f on the core under the lock, then sends the core's messages
-// and wakes the applier, both outside the lock.
+// update runs f on the core under the lock and saves what it changed. Then,
+// outside the lock, it sends the core's messages and wakes the applier. If
+// saving fails, nothing is sent and the node stops: an unsaved vote or entry
+// must never be acknowledged.
 func (n *Node) update(f func(c *core)) {
 	n.mu.Lock()
+	if n.failed != nil {
+		n.mu.Unlock()
+		return
+	}
 	f(n.c)
+	if err := n.save(); err != nil {
+		n.mu.Unlock()
+		return
+	}
 	msgs := n.c.takeMsgs()
 	hasCommitted := n.c.commitIndex > n.c.lastApplied
 	n.notifyLocked()
@@ -233,4 +265,25 @@ func (n *Node) failPending() {
 		p.done <- ErrStopped
 		delete(n.pending, i)
 	}
+}
+
+// save writes the core's unsaved records. On failure it marks the node
+// failed and wakes Run. Caller must hold n.mu.
+func (n *Node) save() error {
+	records := n.c.takeUnsaved()
+	if len(records) == 0 {
+		return nil
+	}
+	if err := n.storage.Append(records); err != nil {
+		n.failed = fmt.Errorf("raft: save state: %w", err)
+		close(n.stopped)
+		return n.failed
+	}
+	return nil
+}
+
+func (n *Node) failure() error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.failed
 }

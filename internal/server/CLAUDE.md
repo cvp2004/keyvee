@@ -1,7 +1,7 @@
 # internal/server/
 
 **Responsibility:** the composition root. Builds and connects every component of a node, implements `api.KV`, and owns the node's lifecycle (start, run, graceful shutdown).
-**Status:** ✅ multi-node: writes go through Raft; reads are served by the leader.
+**Status:** ✅ multi-node: writes go through Raft; state survives restarts (`DataDir`); reads are served by the leader.
 **May import:** `api`, `internal/kv`, `internal/raft`, `internal/storage`, `internal/transport` + standard library.
 
 ## Files

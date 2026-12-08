@@ -2,7 +2,7 @@
 //
 // Usage:
 //
-//	keyveed -id n1 -peers n1=localhost:7001,n2=localhost:7002,n3=localhost:7003
+//	keyveed -id n1 -peers n1=localhost:7001,n2=localhost:7002,n3=localhost:7003 [-data-dir data/n1]
 //
 // Every node of a cluster gets the same -peers list and its own -id.
 package main
@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -52,8 +53,12 @@ func parseFlags(args []string) (server.Config, error) {
 	fs := flag.NewFlagSet("keyveed", flag.ContinueOnError)
 	fs.StringVar(&cfg.ID, "id", "n1", "this node's ID; must appear in -peers")
 	fs.StringVar(&peers, "peers", "n1=localhost:7001", "every node as id=host:port, comma-separated")
+	fs.StringVar(&cfg.DataDir, "data-dir", "", "directory for the WAL and snapshot (default data/<id>)")
 	if err := fs.Parse(args); err != nil {
 		return server.Config{}, err
+	}
+	if cfg.DataDir == "" {
+		cfg.DataDir = filepath.Join("data", cfg.ID)
 	}
 	var err error
 	cfg.Peers, err = parsePeers(peers)

@@ -71,7 +71,7 @@ func (c *core) appendFromLeader(entries []Entry) {
 			}
 			c.log.truncateAfter(e.Index - 1)
 		}
-		c.log.append(entries[i:]...)
+		c.appendEntries(entries[i:]...)
 		return
 	}
 }

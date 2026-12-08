@@ -72,6 +72,7 @@ func startCluster(t *testing.T, n int) *liveCluster {
 		cl.sms[id] = &recorder{}
 		node, err := New(Config{
 			ID:           id,
+			Storage:      &memStorage{},
 			Peers:        slices.DeleteFunc(slices.Clone(cl.ids), func(p string) bool { return p == id }),
 			Sender:       netSender{cl.net},
 			StateMachine: cl.sms[id],
@@ -178,5 +179,21 @@ func TestNewLeaderTakesOverWhenLeaderIsCutOff(t *testing.T) {
 	newLeader, err := cl.propose(ctx, "after")
 	if err != nil || newLeader == old {
 		t.Fatalf("propose after cutting %s: leader %s, err %v", old, newLeader, err)
+	}
+}
+
+func TestNodeStopsWhenStorageFails(t *testing.T) {
+	disk := &memStorage{}
+	n, err := New(Config{ID: "n1", Storage: disk, Sender: netSender{&chanNet{}},
+		StateMachine: &recorder{}, TickInterval: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk.failAppends(errors.New("disk full"))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := n.Run(ctx); err == nil || ctx.Err() != nil {
+		t.Fatalf("Run = %v (ctx %v), want a storage error before the deadline", err, ctx.Err())
 	}
 }

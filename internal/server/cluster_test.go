@@ -17,6 +17,7 @@ type testCluster struct {
 	t       *testing.T
 	ids     []string
 	addrs   map[string]string
+	dirs    map[string]string  // data directory per node; kept across restarts
 	servers map[string]*Server // live nodes only
 	stop    map[string]context.CancelFunc
 	done    map[string]chan error
@@ -25,7 +26,7 @@ type testCluster struct {
 // startCluster starts n nodes with fast Raft timing.
 func startCluster(t *testing.T, n int) *testCluster {
 	t.Helper()
-	tc := &testCluster{t: t, addrs: map[string]string{}, servers: map[string]*Server{},
+	tc := &testCluster{t: t, addrs: map[string]string{}, dirs: map[string]string{}, servers: map[string]*Server{},
 		stop: map[string]context.CancelFunc{}, done: map[string]chan error{}}
 	listeners := map[string]net.Listener{}
 	for i := 1; i <= n; i++ {
@@ -33,6 +34,7 @@ func startCluster(t *testing.T, n int) *testCluster {
 		ln := listen(t, "localhost:0")
 		tc.ids = append(tc.ids, id)
 		tc.addrs[id] = ln.Addr().String()
+		tc.dirs[id] = t.TempDir()
 		listeners[id] = ln
 	}
 	for _, id := range tc.ids {
@@ -53,7 +55,7 @@ func listen(t *testing.T, addr string) net.Listener {
 
 func (tc *testCluster) start(id string, ln net.Listener) {
 	tc.t.Helper()
-	s, err := New(Config{ID: id, Peers: tc.addrs, Listener: ln, TickInterval: 2 * time.Millisecond})
+	s, err := New(Config{ID: id, Peers: tc.addrs, DataDir: tc.dirs[id], Listener: ln, TickInterval: 2 * time.Millisecond})
 	if err != nil {
 		tc.t.Fatal(err)
 	}
@@ -71,6 +73,12 @@ func (tc *testCluster) kill(id string) {
 		tc.t.Errorf("%s Run: %v", id, err)
 	}
 	delete(tc.servers, id)
+}
+
+// restart starts node id again on its old address and data directory.
+func (tc *testCluster) restart(id string) {
+	tc.t.Helper()
+	tc.start(id, listen(tc.t, tc.addrs[id]))
 }
 
 func (tc *testCluster) stopAll() {

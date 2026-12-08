@@ -12,7 +12,7 @@ import (
 // a Put/Get round trip over HTTP, then a clean shutdown.
 func TestRunServesHTTPUntilCancelled(t *testing.T) {
 	ln := listen(t, "localhost:0")
-	s, err := New(Config{ID: "n1", Peers: map[string]string{"n1": ln.Addr().String()}, Listener: ln})
+	s, err := New(Config{ID: "n1", Peers: map[string]string{"n1": ln.Addr().String()}, DataDir: t.TempDir(), Listener: ln})
 	if err != nil {
 		t.Fatal(err)
 	}

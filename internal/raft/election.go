@@ -5,6 +5,7 @@ func (c *core) campaign() {
 	c.role = Candidate
 	c.currentTerm++
 	c.votedFor = c.id
+	c.markHardStateChanged()
 	c.leader = ""
 	c.votes = map[string]bool{c.id: true}
 	c.resetElectionTimer()
@@ -31,6 +32,7 @@ func (c *core) handleRequestVote(m Message) {
 	granted := canVote && c.log.isUpToDate(m.LastLogIndex, m.LastLogTerm)
 	if granted {
 		c.votedFor = m.From
+		c.markHardStateChanged()
 		// Granting a vote is the only way a follower defers its own candidacy.
 		c.resetElectionTimer()
 	}

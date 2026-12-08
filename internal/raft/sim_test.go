@@ -15,6 +15,7 @@ type sim struct {
 	t     *testing.T
 	ids   []string
 	nodes map[string]*core
+	disks map[string]*memStorage // survive crashes
 	rng   *rand.Rand
 	now   int
 
@@ -45,6 +46,7 @@ func newSim(t *testing.T, n int, seed uint64) *sim {
 	s := &sim{
 		t:         t,
 		nodes:     map[string]*core{},
+		disks:     map[string]*memStorage{},
 		rng:       rand.New(rand.NewPCG(seed, 0)),
 		group:     map[string]int{},
 		down:      map[string]bool{},
@@ -56,13 +58,14 @@ func newSim(t *testing.T, n int, seed uint64) *sim {
 		s.ids = append(s.ids, fmt.Sprintf("n%d", i))
 	}
 	for _, id := range s.ids {
+		s.disks[id] = &memStorage{}
 		s.nodes[id] = s.newNode(id)
 	}
 	return s
 }
 
 func (s *sim) newNode(id string) *core {
-	return newCore(coreConfig{
+	c := newCore(coreConfig{
 		id:             id,
 		peers:          slices.DeleteFunc(slices.Clone(s.ids), func(p string) bool { return p == id }),
 		electionTicks:  testElectionTicks,
@@ -70,6 +73,21 @@ func (s *sim) newNode(id string) *core {
 		rand:           rand.New(rand.NewPCG(s.rng.Uint64(), 0)),
 		logger:         slog.New(slog.DiscardHandler),
 	})
+	records, _ := s.disks[id].Records()
+	if err := c.restore(records); err != nil {
+		s.t.Fatalf("restore %s: %v", id, err)
+	}
+	return c
+}
+
+// crash stops node id, losing everything it hasn't saved.
+func (s *sim) crash(id string) { s.down[id] = true }
+
+// restart rebuilds node id from its saved state, with a fresh state machine.
+func (s *sim) restart(id string) {
+	s.nodes[id] = s.newNode(id)
+	s.applied[id] = nil
+	s.down[id] = false
 }
 
 // run advances the cluster by ticks steps. Each step ticks every live node,
@@ -181,8 +199,12 @@ func (s *sim) others(id string) []string {
 	return slices.DeleteFunc(slices.Clone(s.ids), func(p string) bool { return p == id })
 }
 
-// afterStep collects a node's outgoing messages and applies what it committed.
+// afterStep saves a node's changes, then collects its outgoing messages and
+// applies what it committed: the same order Node uses.
 func (s *sim) afterStep(id string) {
+	if err := s.disks[id].Append(s.nodes[id].takeUnsaved()); err != nil {
+		s.t.Fatal(err)
+	}
 	s.collect(id)
 	for _, e := range s.nodes[id].takeCommitted() {
 		s.apply(id, e)

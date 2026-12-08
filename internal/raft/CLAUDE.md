@@ -1,7 +1,7 @@
 # internal/raft/
 
 **Responsibility:** Raft consensus, written from scratch: leader election, log replication, commit, and (stage 3) snapshots.
-**Status:** ✅ stages 1–2: leader election, log replication, commit; `Node` runs a core with a real clock.
+**Status:** ✅ stages 1–3a: leader election, log replication, commit, persistence and restart; `Node` runs a core with a real clock.
 **May import:** standard library only.
 **Spec:** the Raft paper, especially Figure 2. When code and paper disagree, the code is wrong unless a comment explains why.
 
@@ -20,6 +20,7 @@
 | `replication.go` | `AppendEntries`, conflict back-off, `maybeCommit` (§5.3, §5.4.2) |
 | `node.go` | `Node`: public API (`Propose`, `Step`, `Status`, `Run`), `Sender`, `StateMachine` |
 | `apply.go` | The applier goroutine: applies committed entries, resolves waiting proposals |
+| `persist.go` | `Storage` interface; WAL record encoding; `takeUnsaved`, `restore` |
 
 ## Rules
 
@@ -35,3 +36,11 @@
 - `Node.mu` guards the core and everything `Node` keeps about proposals. `update` runs a core call under the lock, then sends messages **after** unlocking.
 - One applier goroutine is the only caller of `StateMachine`, in log order. A proposal resolves when its index is applied: `nil` if the term matches, else `ErrDropped`.
 - `changed` is closed and replaced on every state change, so waiters can `select` on it together with a `ctx`.
+
+## Persistence
+
+- The core never writes. Changes to `currentTerm`/`votedFor` and appended entries are queued (`markHardStateChanged`, `appendEntries`) and `Node.update` saves them with **one** `Storage.Append` (one fsync) **before** sending any message or waking the applier.
+- WAL records: `1|term|votedFor` (hard state) or `2|index|term|data` (entry). Replay applies them in order; an entry replaces any entry at the same or later index, which reproduces truncations without rewriting the file.
+- `commitIndex` and `lastApplied` are not saved (Figure 2: volatile). After a restart the state machine starts empty and is rebuilt by re-applying entries as the leader re-announces the commit index.
+- A failed save stops the node (`Run` returns the error). Nothing that depended on it is ever sent.
+- Always change the log through `appendEntries`, never `log.append`, or the change won't be saved.

@@ -92,8 +92,8 @@ func TestLaggingFollowerCatchesUp(t *testing.T) {
 	}
 }
 
-// TestRandomFaultsNeverBreakSafety runs many seeds of a lossy, slow,
-// partition-prone network with a steady stream of writes. The simulator
+// TestRandomFaultsNeverBreakSafety runs many seeds of a lossy, slow network
+// with partitions, crashes and a steady stream of writes. The simulator
 // checks election safety and state machine safety after every tick; at the
 // end, once healed, every node must have applied the same entries.
 func TestRandomFaultsNeverBreakSafety(t *testing.T) {
@@ -105,13 +105,24 @@ func TestRandomFaultsNeverBreakSafety(t *testing.T) {
 			if round%10 == 0 {
 				s.partition(randomPartition(s)...)
 			}
+			crashAndRestartOne(s, round)
 			s.propose(fmt.Sprintf("s%d-r%d", seed, round))
 			s.run(testElectionTicks / 2)
 		}
 		s.heal()
 		s.dropRate = 0
+		for _, id := range s.ids {
+			if s.down[id] {
+				s.restart(id)
+			}
+		}
 		s.run(electionWindow)
-		s.propose("final")
+		for range 10 { // like a client: retry until some leader accepts
+			if s.propose("final") {
+				break
+			}
+			s.run(testElectionTicks)
+		}
 		s.run(electionWindow)
 		want := s.appliedData(s.ids[0])
 		if !slices.Contains(want, "final") {
@@ -136,4 +147,19 @@ func randomPartition(s *sim) [][]string {
 		}
 	}
 	return [][]string{a, b}
+}
+
+// crashAndRestartOne crashes a random node every 7th round and restarts it
+// 3 rounds later. At most one node is down at a time.
+func crashAndRestartOne(s *sim, round int) {
+	switch round % 7 {
+	case 0:
+		s.crash(s.ids[s.rng.IntN(len(s.ids))])
+	case 3:
+		for _, id := range s.ids {
+			if s.down[id] {
+				s.restart(id)
+			}
+		}
+	}
 }
