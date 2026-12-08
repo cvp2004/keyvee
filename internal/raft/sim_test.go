@@ -24,9 +24,11 @@ type sim struct {
 	group    map[string]int  // partition group per node; only equal groups can talk
 	down     map[string]bool // crashed nodes neither tick nor receive
 
-	dropRate      float64 // probability that a message is lost
-	snapshotEvery uint64  // compact a node's log every this many applied entries; 0 = never
-	maxDelay      int     // messages arrive 1..maxDelay+1 ticks after being sent
+	dropRate      float64            // probability that a message is lost
+	dupRate       float64            // probability that a message is delivered twice
+	blocked       map[[2]string]bool // one-way cuts: {from, to} messages are lost
+	snapshotEvery uint64             // compact a node's log every this many applied entries; 0 = never
+	maxDelay      int                // messages arrive 1..maxDelay+1 ticks after being sent
 
 	leaderOf  map[uint64]string  // term → leader, to check election safety
 	applied   map[string][]Entry // per node: entries applied, in order
@@ -52,6 +54,7 @@ func newSim(t *testing.T, n int, seed uint64) *sim {
 		rng:       rand.New(rand.NewPCG(seed, 0)),
 		group:     map[string]int{},
 		down:      map[string]bool{},
+		blocked:   map[[2]string]bool{},
 		leaderOf:  map[uint64]string{},
 		applied:   map[string][]Entry{},
 		appliedAt: map[uint64]Entry{},
@@ -115,15 +118,23 @@ func (s *sim) run(ticks int) {
 // collect moves a node's outbox onto the network.
 func (s *sim) collect(id string) {
 	for _, m := range s.nodes[id].takeMsgs() {
-		if s.rng.Float64() < s.dropRate {
+		if s.rng.Float64() < s.dropRate || s.blocked[[2]string{m.From, m.To}] {
 			continue
 		}
-		delay := 1
-		if s.maxDelay > 0 {
-			delay += s.rng.IntN(s.maxDelay + 1)
+		s.enqueue(m)
+		if s.rng.Float64() < s.dupRate {
+			s.enqueue(m)
 		}
-		s.inFlight = append(s.inFlight, delivery{at: s.now + delay, msg: m})
 	}
+}
+
+// enqueue puts m on the network with a random delay; delays reorder messages.
+func (s *sim) enqueue(m Message) {
+	delay := 1
+	if s.maxDelay > 0 {
+		delay += s.rng.IntN(s.maxDelay + 1)
+	}
+	s.inFlight = append(s.inFlight, delivery{at: s.now + delay, msg: m})
 }
 
 func (s *sim) deliverDue() {

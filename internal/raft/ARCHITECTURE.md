@@ -67,3 +67,21 @@ Once per election timeout, a leader counts the peers that replied since the last
 - **No pre-vote.** A node that rejoins after a partition with a higher term forces one extra election. Check-quorum doesn't prevent that; pre-vote would.
 - **Fixed membership.** The node set is fixed at startup.
 - **Snapshots travel in one message.** That's fine for this project's sizes; there is no chunking.
+
+## Fault-injection simulator (`sim_test.go`, `fault_test.go`)
+
+| Fault | Knob |
+|---|---|
+| Lost messages | `dropRate` |
+| Duplicated messages | `dupRate` |
+| Delayed and reordered messages | `maxDelay` |
+| Partitions (symmetric) | `partition(groups...)`, `heal()` |
+| One-way link cuts | `blocked[{from, to}]` |
+| Crash and restart from saved state | `crash(id)`, `restart(id)` |
+| Log compaction and InstallSnapshot | `snapshotEvery` |
+
+After **every** tick and delivery the simulator checks:
+- **Election safety:** at most one leader per term.
+- **State machine safety:** no two nodes apply different entries at one index, and each node applies in index order.
+
+At the end, a healed cluster must accept a write and every node must have applied the same sequence. Randomized tests loop over seeds; `KEYVEE_SEED=<n> go test ./internal/raft -run <Test> -v` replays one seed exactly.
