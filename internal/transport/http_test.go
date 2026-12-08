@@ -89,3 +89,7 @@ func TestHandlerErrors(t *testing.T) {
 		})
 	}
 }
+
+func (f *fakeKV) Status(context.Context, *api.StatusRequest) (*api.StatusResponse, error) {
+	return &api.StatusResponse{ID: "n1", Role: "leader"}, nil
+}

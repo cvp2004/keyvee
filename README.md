@@ -67,15 +67,19 @@ keyvee [-endpoints host:port,...] [-timeout 5s] <command> [args]
 keyvee catch <key> <value>   # put
 keyvee dex <key>             # get
 keyvee release <key>         # delete
+keyvee party                 # every node's role, term, commit and applied index
 keyvee help                  # list commands and flags
 ```
 
-Planned (stage 5):
+```
+$ keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 party
+ENDPOINT        ID  ROLE      TERM  LEADER          COMMIT  APPLIED
+localhost:7001  n1  leader    1     localhost:7001  2       2
+localhost:7002  n2  follower  1     localhost:7001  2       2
+localhost:7003  -   unreachable  -  -               -       -
+```
 
-```
-keyvee faint <node>          # kill a node (testing)
-keyvee battle                # run a fault-injection scenario
-```
+The earlier plan for `faint` (kill a node) and `battle` (run a fault scenario) was dropped. Killing a process is the OS's job (Ctrl+C a `keyveed`), and the fault scenarios live in the test suites, where their results are checked automatically. See [Testing](https://cvp2004.github.io/keyvee/testing/).
 
 ## Development
 

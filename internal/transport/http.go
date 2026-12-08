@@ -24,6 +24,7 @@ func NewHandler(svc api.KV, node Stepper) http.Handler {
 	mux.Handle(api.Path(api.MethodGet), rpc(svc.Get))
 	mux.Handle(api.Path(api.MethodPut), rpc(svc.Put))
 	mux.Handle(api.Path(api.MethodDelete), rpc(svc.Delete))
+	mux.Handle(api.Path(api.MethodStatus), rpc(svc.Status))
 	mux.HandleFunc(api.PathPrefix, func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, api.Errorf(api.CodeUnimplemented, "unknown method %q", r.URL.Path))
 	})

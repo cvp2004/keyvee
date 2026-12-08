@@ -43,8 +43,10 @@ The HTTP API is an internal contract between `client/` and the server. Nobody ca
 | `POST /v1/Get` | `{"key": "x"}` | `200` `{"value": "NQ=="}` |
 | `POST /v1/Put` | `{"key": "x", "value": "NQ=="}` | `200` `{}` |
 | `POST /v1/Delete` | `{"key": "x"}` | `200` `{}` |
+| `POST /v1/Status` | `{}` | `200` `{"id":"n1","role":"leader","term":3,"leader":"localhost:7001","commit_index":42,"applied_index":42,"last_index":42}` |
 
 - `Delete` of a missing key succeeds: deletes are idempotent.
+- `Status` is answered by **any** node with its own view (no leader needed). It is for operators (`keyvee party`), not for reading data.
 - Every success response is a JSON object, even if empty, so new response fields can be added later without breaking clients.
 - Adding an operation means adding a new `/v1/<Method>` with its own request/response structs in `api/`.
 
@@ -116,6 +118,7 @@ c, err := client.New([]string{"localhost:7001", "localhost:7002", "localhost:700
 err      = c.Put(ctx, "x", []byte("5"))
 val, err := c.Get(ctx, "x")
 err      = c.Delete(ctx, "x")
+nodes    := c.Status(ctx)          // []client.NodeStatus, one per endpoint
 
 if errors.Is(err, client.ErrNotFound) { ... }
 ```
@@ -174,6 +177,7 @@ Retry safety doesn't come from HTTP verbs here: our own client decides when to r
 
 ## Changelog
 
+- **2026-12-08:** added `POST /v1/Status` and `Client.Status`.
 - **2026-12-08:** added optional session fields `client_id`, `seq`, `first_pending` to `Put` and `Delete` (§2.1). Compatible: old clients omit them.
 - **2026-12-06:** switched from REST-style endpoints to RPC-style `POST /v1/<Method>`; added `UNIMPLEMENTED` (501).
 - **2026-12-06:** initial decision.

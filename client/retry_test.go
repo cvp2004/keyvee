@@ -124,3 +124,14 @@ func TestRetriesReuseTheSessionAndNewWritesAdvanceIt(t *testing.T) {
 		t.Fatalf("second write session = %+v, want seq %d with nothing older pending", seen[2], seen[0].Seq+1)
 	}
 }
+
+func TestStatusReportsEachEndpoint(t *testing.T) {
+	up := node(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"n1","role":"leader","term":3}`))
+	})
+	c, _ := New([]string{up, "127.0.0.1:1"})
+	st := c.Status(t.Context())
+	if len(st) != 2 || st[0].Role != "leader" || st[0].Term != 3 || st[0].Err != nil || st[1].Err == nil {
+		t.Fatalf("Status = %+v", st)
+	}
+}

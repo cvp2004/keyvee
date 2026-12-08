@@ -110,3 +110,15 @@ func TestRetryOfAnAppliedWriteIsIgnored(t *testing.T) {
 		t.Fatalf("x = %q, %v; want 2", got, err)
 	}
 }
+
+func TestStatusReportsRoleAndLeader(t *testing.T) {
+	tc, ctx := startCluster(t, 3), testContext(t)
+	if err := tc.put(ctx, "k", "v"); err != nil {
+		t.Fatal(err)
+	}
+	leader := tc.leader()
+	st, err := tc.node(leader).Status(ctx, &api.StatusRequest{})
+	if err != nil || st.Role != "leader" || st.Leader != tc.addrs[leader] || st.AppliedIndex == 0 {
+		t.Fatalf("leader Status = %+v, %v", st, err)
+	}
+}

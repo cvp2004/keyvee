@@ -100,3 +100,17 @@ func (s *Server) apiError(err error) error {
 		return err
 	}
 }
+
+// Status implements api.KV.
+func (s *Server) Status(context.Context, *api.StatusRequest) (*api.StatusResponse, error) {
+	st := s.node.Status()
+	return &api.StatusResponse{
+		ID:           st.ID,
+		Role:         st.Role.String(),
+		Term:         st.Term,
+		Leader:       s.cfg.Peers[st.Leader],
+		CommitIndex:  st.CommitIndex,
+		AppliedIndex: st.Applied,
+		LastIndex:    st.LastIndex,
+	}, nil
+}

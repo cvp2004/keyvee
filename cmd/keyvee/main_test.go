@@ -30,6 +30,13 @@ func (f fakeKV) Delete(_ context.Context, key string) error {
 	return nil
 }
 
+func (f fakeKV) Status(context.Context) []client.NodeStatus {
+	return []client.NodeStatus{
+		{Endpoint: "localhost:7001", ID: "n1", Role: "leader", Term: 2, Leader: "localhost:7001", CommitIndex: 9, AppliedIndex: 9},
+		{Endpoint: "localhost:7002", Err: client.ErrUnavailable},
+	}
+}
+
 // runCLI runs the CLI against store and returns the exit code and outputs.
 func runCLI(store fakeKV, args ...string) (code int, stdout, stderr string) {
 	var out, errOut bytes.Buffer
@@ -80,5 +87,13 @@ func TestUsageErrors(t *testing.T) {
 				t.Errorf("exit %d, want %d", code, tt.want)
 			}
 		})
+	}
+}
+
+func TestPartyShowsEveryNode(t *testing.T) {
+	code, stdout, _ := runCLI(fakeKV{}, "party")
+	if code != exitOK || !strings.Contains(stdout, "n1") || !strings.Contains(stdout, "leader") ||
+		!strings.Contains(stdout, "unreachable") {
+		t.Fatalf("party: exit %d, stdout:\n%s", code, stdout)
 	}
 }

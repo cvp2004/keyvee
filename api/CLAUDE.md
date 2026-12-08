@@ -1,7 +1,7 @@
 # api/
 
 **Responsibility:** the client–server wire contract. Types and constants only, no behaviour beyond validation.
-**Status:** ✅ `Get`, `Put`, `Delete`; `Session` (`client_id`, `seq`, `first_pending`) on writes.
+**Status:** ✅ `Get`, `Put`, `Delete`, `Status`; `Session` (`client_id`, `seq`, `first_pending`) on writes.
 **May import:** standard library only.
 **Spec:** `docs/api.md` is the source of truth. Code and spec change together.
 

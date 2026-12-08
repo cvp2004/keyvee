@@ -27,6 +27,7 @@ type kv interface {
 	Get(ctx context.Context, key string) ([]byte, error)
 	Put(ctx context.Context, key string, value []byte) error
 	Delete(ctx context.Context, key string) error
+	Status(ctx context.Context) []client.NodeStatus
 }
 
 // Compile-time check that *client.Client implements kv.
@@ -62,6 +63,12 @@ var commands = []command{
 		name: "release", args: []string{"key"}, about: "remove key (delete)",
 		run: func(ctx context.Context, c kv, args []string, _ io.Writer) error {
 			return c.Delete(ctx, args[0])
+		},
+	},
+	{
+		name: "party", about: "show every node's role, term and progress",
+		run: func(ctx context.Context, c kv, _ []string, stdout io.Writer) error {
+			return printParty(stdout, c.Status(ctx))
 		},
 	},
 }

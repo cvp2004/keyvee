@@ -13,6 +13,7 @@ const (
 	MethodGet    = "Get"
 	MethodPut    = "Put"
 	MethodDelete = "Delete"
+	MethodStatus = "Status"
 )
 
 // Path returns the HTTP path for an RPC method: Path(MethodGet) == "/v1/Get".
@@ -31,6 +32,9 @@ type KV interface {
 	Get(ctx context.Context, req *GetRequest) (*GetResponse, error)
 	Put(ctx context.Context, req *PutRequest) (*PutResponse, error)
 	Delete(ctx context.Context, req *DeleteRequest) (*DeleteResponse, error)
+	// Status reports the answering node's own view of the cluster. Any
+	// node answers it; it is for operators, not for reading data.
+	Status(ctx context.Context, req *StatusRequest) (*StatusResponse, error)
 }
 
 // GetRequest is the body of POST /v1/Get.
@@ -116,4 +120,18 @@ func ValidateSession(s Session) error {
 		return Errorf(CodeInvalidArgument, "first_pending %d is above seq %d", s.FirstPending, s.Seq)
 	}
 	return nil
+}
+
+// StatusRequest is the body of POST /v1/Status. Empty for now.
+type StatusRequest struct{}
+
+// StatusResponse is the success body of POST /v1/Status: one node's view.
+type StatusResponse struct {
+	ID           string `json:"id"`
+	Role         string `json:"role"` // "leader", "follower" or "candidate"
+	Term         uint64 `json:"term"`
+	Leader       string `json:"leader,omitempty"` // leader's address, if known
+	CommitIndex  uint64 `json:"commit_index"`
+	AppliedIndex uint64 `json:"applied_index"`
+	LastIndex    uint64 `json:"last_index"`
 }
