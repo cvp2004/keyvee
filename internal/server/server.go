@@ -42,5 +42,5 @@ func (s *Server) Run(ctx context.Context) error {
 			return fmt.Errorf("listen: %w", err)
 		}
 	}
-	return transport.Serve(ctx, ln, transport.NewHandler(s))
+	return transport.Serve(ctx, ln, transport.NewHandler(s, nil))
 }
