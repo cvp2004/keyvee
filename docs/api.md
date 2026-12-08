@@ -23,8 +23,6 @@ The model is a flat key → bytes map with no schema, types, nesting or TTLs.
 
 | Stage | Addition | Purpose |
 |---|---|---|
-| 4 | `client_id` + `seq` in every write request body | Deduplicate retried requests (exactly-once apply) |
-| 4 | `leader` hint in `NOT_LEADER` errors | Let clients redirect to the current leader |
 | Stretch | Per-key `version` | Enables compare-and-swap |
 
 ---
@@ -77,6 +75,26 @@ Errors use **non-2xx HTTP status codes** plus one JSON body shape:
 
 A request with a method other than `POST` gets `405` with code `INVALID_ARGUMENT`.
 
+### 2.1 Sessions: exactly-once writes
+
+A client can retry a write whose reply was lost. Without help, the retry would apply twice: `Put x=1` (reply lost), `Put x=2`, then the retried `Put x=1` silently undoes `x=2`. `Put` and `Delete` therefore take three optional fields:
+
+| Field | Meaning |
+|---|---|
+| `client_id` | Random ID the client picks once (the Go client uses 16 random bytes in hex). Up to 64 bytes. |
+| `seq` | Numbers the client's writes from 1. **A retry reuses its `seq`.** |
+| `first_pending` | The lowest `seq` the client is still waiting on. Must be ≤ `seq`. |
+
+```
+{"key":"x","value":"MQ==","client_id":"9f2c…","seq":7,"first_pending":6}
+```
+
+The server applies each `(client_id, seq)` at most once and answers a duplicate with plain success. It keeps the `seq`s it has applied for each client and forgets those below `first_pending`. A set, rather than just the highest `seq`, keeps concurrent writes from one client correct when they commit out of order. A write without `client_id` is applied every time it arrives (fine for `curl`).
+
+This follows §6.3 of the Raft dissertation. Session state lives in the replicated state machine and in its snapshots, so every node agrees on what was a duplicate.
+
+**Limit:** sessions are never expired, so a server keeps one small record per client ID it has seen. Expiring them needs a deterministic clock in the log; that's a stretch goal.
+
 ### Example
 
 ```
@@ -107,7 +125,8 @@ Conventions:
 - **`ctx context.Context` is the first parameter** of every call, for timeouts and cancellation.
 - **`error` is the last return value.** Callers match error kinds with `errors.Is`:
   `ErrNotFound`, `ErrInvalidArgument`, `ErrUnavailable`, `ErrTimeout`.
-- **Cluster details stay hidden.** Trying other nodes, following `leader` hints, backing off on `UNAVAILABLE`, and (stage 4) attaching `client_id`/`seq` all happen inside the client.
+- **Cluster details stay hidden.** Trying other nodes, following `leader` hints, backing off on `UNAVAILABLE`, and attaching `client_id`/`seq` all happen inside the client.
+- **Writes are exactly-once,** even when the client retries them (§2.1). `Get` is linearizable: it reflects every write that completed before it started.
 
 ---
 
@@ -155,5 +174,6 @@ Retry safety doesn't come from HTTP verbs here: our own client decides when to r
 
 ## Changelog
 
+- **2026-12-08:** added optional session fields `client_id`, `seq`, `first_pending` to `Put` and `Delete` (§2.1). Compatible: old clients omit them.
 - **2026-12-06:** switched from REST-style endpoints to RPC-style `POST /v1/<Method>`; added `UNIMPLEMENTED` (501).
 - **2026-12-06:** initial decision.

@@ -40,7 +40,7 @@ func (s *Server) Put(ctx context.Context, req *api.PutRequest) (*api.PutResponse
 	if err := api.ValidateValue(req.Value); err != nil {
 		return nil, err
 	}
-	if err := s.replicate(ctx, kv.Command{Op: kv.OpPut, Key: req.Key, Value: req.Value}); err != nil {
+	if err := s.replicate(ctx, kv.Command{Op: kv.OpPut, Key: req.Key, Value: req.Value}, req.Session); err != nil {
 		return nil, err
 	}
 	return &api.PutResponse{}, nil
@@ -51,7 +51,7 @@ func (s *Server) Delete(ctx context.Context, req *api.DeleteRequest) (*api.Delet
 	if err := api.ValidateKey(req.Key); err != nil {
 		return nil, err
 	}
-	if err := s.replicate(ctx, kv.Command{Op: kv.OpDelete, Key: req.Key}); err != nil {
+	if err := s.replicate(ctx, kv.Command{Op: kv.OpDelete, Key: req.Key}, req.Session); err != nil {
 		return nil, err
 	}
 	return &api.DeleteResponse{}, nil
@@ -66,8 +66,14 @@ func (s *Server) readBarrier(ctx context.Context) error {
 	return s.apiError(s.node.WaitApplied(ctx, index))
 }
 
-// replicate commits c through Raft and waits until this node has applied it.
-func (s *Server) replicate(ctx context.Context, c kv.Command) error {
+// replicate commits c, tagged with the client's session, through Raft and
+// waits until this node has applied it. A duplicate of an applied write
+// succeeds without changing anything.
+func (s *Server) replicate(ctx context.Context, c kv.Command, sess api.Session) error {
+	if err := api.ValidateSession(sess); err != nil {
+		return err
+	}
+	c.ClientID, c.Seq, c.FirstPending = sess.ClientID, sess.Seq, sess.FirstPending
 	data, err := c.Encode()
 	if err != nil {
 		return err

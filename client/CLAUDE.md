@@ -1,7 +1,7 @@
 # client/
 
 **Responsibility:** the public Go client for a keyvee cluster. Hides the wire format and cluster details from callers.
-**Status:** ✅ `Get`/`Put`/`Delete`; finds the leader, follows `NOT_LEADER` hints, retries with back-off.
+**Status:** ✅ `Get`/`Put`/`Delete`; finds the leader, follows `NOT_LEADER` hints, retries with back-off; exactly-once writes.
 **May import:** `api` + standard library. **Never `internal/`.**
 **Spec:** `docs/api.md` §3.
 
@@ -11,6 +11,7 @@
 |---|---|
 | `client.go` | `Client`, `New`, `Get`/`Put`/`Delete` |
 | `errors.go` | The `Err*` sentinels and `kindError`, which tags a cause with one of them |
+| `session.go` | `client_id` and `seq` for exactly-once writes: `begin`/`finish` track the pending seqs |
 | `call.go` | `call` (the retry loop), `post` (one HTTP attempt), `decodeError` |
 | `endpoints.go` | Which node to try next: the known leader, else round-robin |
 

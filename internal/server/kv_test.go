@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -83,5 +84,29 @@ func TestClusterSurvivesLeaderCrash(t *testing.T) {
 		if got, err := tc.get(ctx, key); err != nil || got != want {
 			t.Fatalf("Get(%s) = %q, %v; want %q", key, got, err, want)
 		}
+	}
+}
+
+// TestRetryOfAnAppliedWriteIsIgnored replays a Put with the Seq it already
+// used, after a newer write. Without sessions the replay would undo x=2.
+func TestRetryOfAnAppliedWriteIsIgnored(t *testing.T) {
+	tc, ctx := startCluster(t, 3), testContext(t)
+	write := func(value string, seq uint64) error {
+		return tc.do(ctx, func(ctx context.Context, s *Server) error {
+			_, err := s.Put(ctx, &api.PutRequest{Key: "x", Value: []byte(value),
+				Session: api.Session{ClientID: "ash", Seq: seq, FirstPending: 1}})
+			return err
+		})
+	}
+	for _, w := range []struct {
+		value string
+		seq   uint64
+	}{{"1", 1}, {"2", 2}, {"1", 1}} {
+		if err := write(w.value, w.seq); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := tc.get(ctx, "x"); err != nil || got != "2" {
+		t.Fatalf("x = %q, %v; want 2", got, err)
 	}
 }

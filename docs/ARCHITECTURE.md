@@ -107,7 +107,7 @@ Reads write nothing to the log, so they cost one heartbeat round trip, not a dis
 - **The state machine is deterministic.** Applying the same log to `kv.Store` on any node gives the same state, so `Apply` uses no clocks, randomness, I/O or map iteration order.
 - **Durable before acknowledged.** A node doesn't send any message that depends on a vote or log entry until that change is fsynced (`raft.Node.update`).
 - **Only committed entries are applied, in index order, exactly once per node.**
-- **Writes are applied exactly once per client request** across retries, using `client_id` + `seq` (stage 4).
+- **Writes are applied exactly once per client request** across retries, using `client_id` + `seq` (`internal/kv/session.go`).
 - **The wire contract only changes compatibly.** Breaking changes go to `/v2` (see `docs/api.md`).
 
 ---

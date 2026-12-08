@@ -12,13 +12,14 @@ var ErrNotFound = errors.New("key not found")
 // Store is an in-memory key → bytes map. It is safe for concurrent use.
 // The zero value is not usable; call New.
 type Store struct {
-	mu   sync.RWMutex
-	data map[string][]byte // guarded by mu
+	mu       sync.RWMutex
+	data     map[string][]byte // guarded by mu
+	sessions sessions          // guarded by mu: dedup state for Apply
 }
 
 // New returns an empty Store.
 func New() *Store {
-	return &Store{data: make(map[string][]byte)}
+	return &Store{data: map[string][]byte{}, sessions: sessions{}}
 }
 
 // Get returns a copy of the value stored under key, or ErrNotFound.

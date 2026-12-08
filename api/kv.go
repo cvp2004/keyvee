@@ -44,10 +44,23 @@ type GetResponse struct {
 	Value []byte `json:"value"`
 }
 
+// Session identifies a write for exactly-once application across retries
+// (docs/api.md §2.1). Its fields are optional; with no ClientID the write is
+// applied every time it is received.
+type Session struct {
+	ClientID string `json:"client_id,omitempty"`
+	// Seq numbers the client's writes from 1. A retry reuses its Seq.
+	Seq uint64 `json:"seq,omitempty"`
+	// FirstPending is the lowest Seq the client is still waiting on, so the
+	// server may forget every Seq below it.
+	FirstPending uint64 `json:"first_pending,omitempty"`
+}
+
 // PutRequest is the body of POST /v1/Put.
 type PutRequest struct {
 	Key   string `json:"key"`
 	Value []byte `json:"value"`
+	Session
 }
 
 // PutResponse is the success body of POST /v1/Put. Empty for now.
@@ -56,6 +69,7 @@ type PutResponse struct{}
 // DeleteRequest is the body of POST /v1/Delete.
 type DeleteRequest struct {
 	Key string `json:"key"`
+	Session
 }
 
 // DeleteResponse is the success body of POST /v1/Delete. Empty for now.
@@ -80,6 +94,26 @@ func ValidateKey(key string) error {
 func ValidateValue(value []byte) error {
 	if len(value) > MaxValueLen {
 		return Errorf(CodeInvalidArgument, "value is %d bytes; max is %d", len(value), MaxValueLen)
+	}
+	return nil
+}
+
+// MaxClientIDLen limits Session.ClientID.
+const MaxClientIDLen = 64
+
+// ValidateSession reports whether s is acceptable: empty, or a ClientID of
+// at most MaxClientIDLen bytes with Seq >= 1 and FirstPending <= Seq. It
+// returns an INVALID_ARGUMENT *Error if not.
+func ValidateSession(s Session) error {
+	switch {
+	case s.ClientID == "" && s.Seq == 0 && s.FirstPending == 0:
+		return nil
+	case s.ClientID == "" || len(s.ClientID) > MaxClientIDLen:
+		return Errorf(CodeInvalidArgument, "client_id must be 1 to %d bytes", MaxClientIDLen)
+	case s.Seq == 0:
+		return Errorf(CodeInvalidArgument, "seq must be at least 1")
+	case s.FirstPending > s.Seq:
+		return Errorf(CodeInvalidArgument, "first_pending %d is above seq %d", s.FirstPending, s.Seq)
 	}
 	return nil
 }

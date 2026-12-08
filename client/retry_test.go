@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -87,5 +88,39 @@ func TestClientDoesNotRetryDefiniteAnswers(t *testing.T) {
 	c, _ := New([]string{n})
 	if _, err := c.Get(t.Context(), "k"); !errors.Is(err, ErrNotFound) || calls.Load() != 1 {
 		t.Fatalf("Get = %v after %d calls, want ErrNotFound after 1", err, calls.Load())
+	}
+}
+
+func TestRetriesReuseTheSessionAndNewWritesAdvanceIt(t *testing.T) {
+	var (
+		mu   sync.Mutex
+		seen []api.Session
+	)
+	var calls atomic.Int32
+	n := node(t, func(w http.ResponseWriter, r *http.Request) {
+		var req api.PutRequest
+		decodeBody(t, r, &req)
+		mu.Lock()
+		seen = append(seen, req.Session)
+		mu.Unlock()
+		if calls.Add(1) == 1 {
+			replyError(w, api.Error{Code: api.CodeUnavailable, Message: "reply lost"})
+			return
+		}
+		_, _ = w.Write([]byte("{}"))
+	})
+	c, _ := New([]string{n})
+	for range 2 {
+		if err := c.Put(t.Context(), "k", []byte("v")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 3 || seen[0] != seen[1] || seen[0].ClientID == "" {
+		t.Fatalf("sessions = %+v, want a retry with an identical session", seen)
+	}
+	if seen[2].Seq != seen[0].Seq+1 || seen[2].FirstPending != seen[2].Seq {
+		t.Fatalf("second write session = %+v, want seq %d with nothing older pending", seen[2], seen[0].Seq+1)
 	}
 }
