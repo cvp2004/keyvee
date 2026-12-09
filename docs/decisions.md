@@ -48,6 +48,15 @@ The first draft was REST-style; it was switched in review. Nobody calls the HTTP
 
 ## Consensus
 
+### Consistency over availability
+
+| Option | Verdict |
+|---|---|
+| AP: every node answers during a partition; copies reconcile later (e.g. last-write-wins) | Rejected: reads could be stale and acknowledged writes could be overwritten |
+| **CP: only a majority answers; every read is linearizable** | **Chosen**: it's what consensus provides, and what the project is for |
+
+The cost: a minority side answers nothing, a failed leader means about a second without service, and every write and read waits for a majority. See [Consistency vs availability](how-it-works/cap.md).
+
 ### A deterministic core, wrapped by a live Node
 
 | Option | Verdict |

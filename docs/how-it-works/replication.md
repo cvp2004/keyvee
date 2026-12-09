@@ -20,6 +20,21 @@ Each node's log is a list of **entries**. Each entry has an **index** (its posit
 - If two logs have an entry with the same index and term, they hold the same command.
 - ...and every entry before it is identical too.
 
+## What travels between nodes
+
+Raft replicates **log entries**: the commands themselves. Files and in-memory data are never copied; each node builds its own from the entries it accepts.
+
+| Thing | Replicated? | How |
+|---|---|---|
+| Log entries (the commands) | Yes | `AppendEntries`, below |
+| The WAL file | No | Each node writes its own, fsyncing entries before it acknowledges them ([Persistence](persistence.md)) |
+| `currentTerm`, `votedFor` | No | Each node's own election state, saved in its own WAL |
+| `commitIndex` | Sent, not stored | Carried by every `AppendEntries`; relearned from the leader after a restart |
+| The data (the in-memory B-tree) | Not directly | Each node applies the same committed entries in the same order, so the copies stay identical |
+| A snapshot | Only to a follower too far behind | `InstallSnapshot`, when the entries it needs were already compacted away ([Persistence](persistence.md)) |
+
+So the WAL files on three nodes are **not byte-for-byte identical**. They can hold uncommitted entries that were later overwritten, or have been compacted at different moments. What Raft guarantees is that the **committed** part of every log is the same, and only committed entries reach the data. A write's full path, client to disk to client, is in [A write, end to end](index.md#a-write-end-to-end).
+
 ## AppendEntries
 
 The leader keeps a `nextIndex` for each follower: the next entry to send it. Each `AppendEntries` message carries:
