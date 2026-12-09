@@ -7,6 +7,8 @@ permalink: /getting-started/
 # Getting started
 {: .no_toc }
 
+This page is the quick tour, with a look under the hood. For step-by-step instructions with every command and its expected output, see [Using keyvee](user-guide/index.md): [single node](user-guide/single-node.md) or [three-node cluster](user-guide/cluster.md).
+
 1. TOC
 {:toc}
 
@@ -15,7 +17,7 @@ permalink: /getting-started/
 ## Requirements
 
 - Go 1.27 or newer. Nothing else: keyvee uses only the standard library.
-- To run the local-cluster script: Bash (`scripts/cluster.sh`) on Linux or macOS, PowerShell (`scriptsuster.ps1`) on Windows. Both take the same commands.
+- To run the local-cluster script: Bash (`scripts/cluster.sh`) on Linux or macOS, PowerShell (`scripts\cluster.ps1`) on Windows. Both take the same commands.
 
 ## Build
 
@@ -58,10 +60,10 @@ Or use the script, which does the same and keeps logs in `data/<id>.log`:
 
 ```
 scripts/cluster.sh start            # Linux, macOS, Git Bash
-.scriptsuster.ps1 start          # Windows PowerShell
+.\scripts\cluster.ps1 start          # Windows PowerShell
 ```
 
-The examples below use the bash script. On Windows, use `.scriptsuster.ps1` with the same arguments (`kill n2`, `restart n2`, `wipe`). If PowerShell refuses to run scripts, run `powershell -ExecutionPolicy Bypass -File scriptsuster.ps1 start` instead.
+The examples below use the bash script. On Windows, use `.\scripts\cluster.ps1` with the same arguments (`kill n2`, `restart n2`, `wipe`). If PowerShell refuses to run scripts, run `powershell -ExecutionPolicy Bypass -File scripts\cluster.ps1 start` instead.
 
 Give the client every node. It finds the leader on its own:
 

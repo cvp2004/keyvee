@@ -48,6 +48,6 @@ Each fact lives in exactly one place. Link to it instead of copying it.
 | `docs/ARCHITECTURE.md` | The system as a whole | Everyone |
 | `docs/api.md` | Client–server wire contract | Everyone |
 | `docs/CODE_STANDARDS.md` | How code is written | Everyone |
-| `docs/*.md` (others), `docs/how-it-works/` | The public GitHub Pages site: narrative explanations, recovery scenarios, decisions. Explains and links; the reference docs above stay canonical. Link between pages with `.md` paths. | Humans |
+| `docs/*.md` (others), `docs/how-it-works/`, `docs/user-guide/` | The public GitHub Pages site: narrative explanations, recovery scenarios, decisions. Explains and links; the reference docs above stay canonical. Link between pages with `.md` paths. | Humans |
 
 Write AI docs the same way as code comments: precise, concise, unambiguous, minimal. Use tables and bullets, not prose. No history ("we changed X"): git has it.

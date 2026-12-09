@@ -49,6 +49,8 @@ The reference documents below are also served on the site:
 
 ## Run it
 
+Step-by-step guides, with every command and its expected output: [single node](https://cvp2004.github.io/keyvee/user-guide/single-node/) and [three-node cluster](https://cvp2004.github.io/keyvee/user-guide/cluster/).
+
 A three-node cluster on one machine (each in its own terminal, or with `&`):
 
 ```
@@ -75,7 +77,7 @@ scripts/cluster.sh restart n2
 scripts/cluster.sh wipe            # stop all and delete ./data
 ```
 
-On Windows, run the same commands from PowerShell with `scriptsuster.ps1` (for example `.scriptsuster.ps1 start`, then `binkeyvee ...`). If PowerShell refuses to run scripts, use `powershell -ExecutionPolicy Bypass -File scriptsuster.ps1 start`.
+On Windows, run the same commands from PowerShell with `scripts\cluster.ps1` (for example `.\scripts\cluster.ps1 start`, then `bin\keyvee ...`). If PowerShell refuses to run scripts, use `powershell -ExecutionPolicy Bypass -File scripts\cluster.ps1 start`.
 
 ## CLI
 

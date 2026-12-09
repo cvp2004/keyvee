@@ -1,6 +1,6 @@
 ---
 title: Design decisions
-nav_order: 6
+nav_order: 7
 permalink: /decisions/
 ---
 

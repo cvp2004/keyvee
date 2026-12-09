@@ -12,6 +12,7 @@ A small distributed key-value store that stays correct when machines crash and n
 {: .fs-6 .fw-300 }
 
 [Get started](getting-started.md){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
+[Using keyvee](user-guide/index.md){: .btn .fs-5 .mb-4 .mb-md-0 .mr-2 }
 [How it works](how-it-works/index.md){: .btn .fs-5 .mb-4 .mb-md-0 }
 
 ---
@@ -57,7 +58,7 @@ keyvee is a learning project. Its owner, who was new to Go, set the direction, m
 
 ## Where to go next
 
-- **Try it:** [Getting started](getting-started.md)
+- **Try it:** [Getting started](getting-started.md), then [Using keyvee](user-guide/index.md): every command with what it prints, for a single node and for a cluster
 - **Understand it:** [How it works](how-it-works/index.md), then [Recovery scenarios](recovery.md)
 - **Learn from it:** [Engineering challenges](engineering.md) and [Design decisions](decisions.md)
 - **Look things up:** [Reference](reference/index.md): wire API, architecture, code standards
