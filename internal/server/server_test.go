@@ -4,7 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -29,6 +33,21 @@ func TestRunServesHTTPUntilCancelled(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("Run returned %v, want nil after cancel", err)
+	}
+}
+
+// TestNewOnABusyAddressLeavesDataDirAlone checks that a second copy of a
+// running node fails before it opens, and could repair, the node's files.
+func TestNewOnABusyAddressLeavesDataDirAlone(t *testing.T) {
+	busy := listen(t, "localhost:0")
+	dir := filepath.Join(t.TempDir(), "n1")
+
+	_, err := New(Config{ID: "n1", Peers: map[string]string{"n1": busy.Addr().String()}, DataDir: dir})
+	if err == nil {
+		t.Fatal("New on a busy address succeeded, want an error")
+	}
+	if _, statErr := os.Stat(dir); !errors.Is(statErr, fs.ErrNotExist) {
+		t.Fatalf("DataDir after failed New: stat error %v, want not-exist", statErr)
 	}
 }
 

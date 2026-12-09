@@ -47,10 +47,13 @@ type Server struct {
 	node  *raft.Node
 	peers *transport.Peers
 	fwd   *transport.Forwarder // sends client requests on to the leader when this node follows
+	ln    net.Listener
 }
 
-// New builds a Server from cfg. It starts nothing; call Run.
-func New(cfg Config) (*Server, error) {
+// New builds a Server from cfg and claims its address, but starts nothing;
+// call Run. It claims the address before opening DataDir, so a second copy
+// of a running node fails without touching that node's files.
+func New(cfg Config) (s *Server, err error) {
 	if _, ok := cfg.Peers[cfg.ID]; !ok {
 		return nil, fmt.Errorf("server: ID %q is not in Peers", cfg.ID)
 	}
@@ -60,6 +63,15 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
+	ln, err := claimAddress(cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			_ = ln.Close()
+		}
+	}()
 	disk, err := storage.Open(cfg.DataDir)
 	if err != nil {
 		return nil, err
@@ -72,7 +84,7 @@ func New(cfg Config) (*Server, error) {
 			otherIDs = append(otherIDs, id)
 		}
 	}
-	s := &Server{cfg: cfg, disk: disk, store: kv.New(), peers: transport.NewPeers(others), fwd: transport.NewForwarder()}
+	s = &Server{cfg: cfg, disk: disk, store: kv.New(), peers: transport.NewPeers(others), fwd: transport.NewForwarder(), ln: ln}
 	node, err := raft.New(raft.Config{
 		ID:                cfg.ID,
 		Peers:             otherIDs,
@@ -98,10 +110,6 @@ func New(cfg Config) (*Server, error) {
 // returning; a Server can't be run twice.
 func (s *Server) Run(ctx context.Context) (err error) {
 	defer func() { err = errors.Join(err, s.disk.Close()) }()
-	ln, err := s.listen(ctx)
-	if err != nil {
-		return err
-	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -118,16 +126,17 @@ func (s *Server) Run(ctx context.Context) (err error) {
 	}
 	wg.Go(func() { s.peers.Run(ctx) })
 	wg.Go(func() { fail(s.node.Run(ctx)) })
-	wg.Go(func() { fail(transport.Serve(ctx, ln, transport.NewHandler(s, s.node, leaderOnly{s}))) })
+	wg.Go(func() { fail(transport.Serve(ctx, s.ln, transport.NewHandler(s, s.node, leaderOnly{s}))) })
 	wg.Wait()
 	return firstErr
 }
 
-func (s *Server) listen(ctx context.Context) (net.Listener, error) {
-	if s.cfg.Listener != nil {
-		return s.cfg.Listener, nil
+// claimAddress returns cfg.Listener, or a new listener on this node's address.
+func claimAddress(cfg Config) (net.Listener, error) {
+	if cfg.Listener != nil {
+		return cfg.Listener, nil
 	}
-	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", s.cfg.Peers[s.cfg.ID])
+	ln, err := new(net.ListenConfig).Listen(context.Background(), "tcp", cfg.Peers[cfg.ID])
 	if err != nil {
 		return nil, fmt.Errorf("listen: %w", err)
 	}

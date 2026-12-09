@@ -20,7 +20,7 @@
 - Implements `api.KV`: validate → run through Raft → map errors with `apiError`. A write returns only after **the leader has applied it**. A read passes `readBarrier` before touching the store: ReadIndex (from the leader, if this node follows) + WaitApplied **on this node**.
 - **Any node answers clients.** On `NOT_LEADER`, `viaLeader` forwards to the leader (`transport.Forwarder`); if that leader has stepped down too, the client gets `UNAVAILABLE` and retries here. With no known leader the answer is `UNAVAILABLE`.
 - `leaderOnly` serves the forwarding endpoints: the `leader*` methods, which never forward.
-- `New(cfg Config) (*Server, error)` builds everything and starts nothing. `Run(ctx) error` starts everything and blocks until `ctx` is cancelled or a component fails, then waits for all of them.
+- `New(cfg Config) (*Server, error)` builds everything and starts nothing. It claims the node's address **before** opening `DataDir`, so a duplicate of a running node fails without touching (or repairing) its WAL. `Run(ctx) error` starts everything and blocks until `ctx` is cancelled or a component fails, then waits for all of them.
 - Every goroutine started here is stopped before `Run` returns.
 - No global state: several `Server`s run in one process in the tests.
 - Tests wait on `node.Changed()`, never on sleeps.
