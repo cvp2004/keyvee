@@ -17,7 +17,7 @@ func (in inbox) Step(m raft.Message) { in <- m }
 
 func TestPeersDeliverMessagesInOrder(t *testing.T) {
 	in := make(inbox, 100)
-	srv := httptest.NewServer(NewHandler(&fakeKV{}, in))
+	srv := httptest.NewServer(NewHandler(&fakeKV{}, in, nil))
 	defer srv.Close()
 
 	peers := NewPeers(map[string]string{"n2": strings.TrimPrefix(srv.URL, "http://")})

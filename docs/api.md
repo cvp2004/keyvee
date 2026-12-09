@@ -53,6 +53,7 @@ The HTTP API is an internal contract between `client/` and the server. Nobody ca
 | `POST /v1/Status` | `{}` | `200` `{"id":"n1","role":"leader","term":3,"leader":"localhost:7001","commit_index":42,"applied_index":42,"last_index":42}` |
 
 - `Delete` of a missing key succeeds: deletes are idempotent.
+- **Any node answers `Get`, `Put` and `Delete`.** A follower forwards writes to the leader and serves reads from its own copy after the leader confirms the read index (linearizable, like a read on the leader). `NOT_LEADER` is reserved for a node that can't do this; current servers don't send it on `/v1/`, and clients must still handle it.
 - `Status` is answered by **any** node with its own view (no leader needed). It is for operators (`keyvee status`), not for reading data.
 - Every success response is a JSON object, even if empty, so new response fields can be added later without breaking clients.
 - Adding an operation means adding a new `/v1/<Method>` with its own request/response structs in `api/`.
@@ -77,7 +78,7 @@ Errors use **non-2xx HTTP status codes** plus one JSON body shape:
 |---|---|---|---|
 | `INVALID_ARGUMENT` | 400 | Empty/oversized/invalid key, oversized value, malformed body | Fix the request; don't retry |
 | `NOT_FOUND` | 404 | Key does not exist (`Get` only) | Treat as absent |
-| `NOT_LEADER` | 421 | This node can't serve the request | Retry against `leader`, or another node |
+| `NOT_LEADER` | 421 | This node can't serve the request (not sent by current servers; see Operations above) | Retry against `leader`, or another node |
 | `UNAVAILABLE` | 503 | No leader / no quorum / shutting down | Back off and retry |
 | `INTERNAL` | 500 | Bug or unexpected failure | Report it; retry is unsafe to assume |
 | `UNIMPLEMENTED` | 501 | Unknown `/v1/<Method>` | Client/server version mismatch: don't retry |
@@ -184,6 +185,7 @@ Retry safety doesn't come from HTTP verbs here: our own client decides when to r
 
 ## Changelog
 
+- **2026-12-09:** followers answer `Get`, `Put` and `Delete` themselves (forwarding writes, follower reads) instead of replying `NOT_LEADER`. Compatible: clients already handled both.
 - **2026-12-08:** added `POST /v1/Status` and `Client.Status`.
 - **2026-12-08:** added optional session fields `client_id`, `seq`, `first_pending` to `Put` and `Delete` (§2.1). Compatible: old clients omit them.
 - **2026-12-06:** switched from REST-style endpoints to RPC-style `POST /v1/<Method>`; added `UNIMPLEMENTED` (501).

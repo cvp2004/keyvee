@@ -86,8 +86,9 @@ keyvee put x 5
 
 ```
 keyvee put x 5
-  → client.Put → POST /v1/Put           any node; followers answer NOT_LEADER + leader address
-  → server.Put → raft.Node.Propose      leader appends the entry to its log
+  → client.Put → POST /v1/Put           any node
+  → server.Put                         a follower forwards it to the leader: POST /raft/v1/Put
+  → raft.Node.Propose                  leader appends the entry to its log
   → AppendEntries to followers          transport.Peers, batched HTTP POSTs to /raft/v1/Messages
   → committed once a majority has it    commitIndex advances (§5.3, §5.4.2)
   → applied to kv.Store in log order    on every node, by the raft applier goroutine
@@ -98,14 +99,15 @@ keyvee put x 5
 
 ```
 keyvee get x
-  → server.Get → raft.Node.ReadIndex   leader only; it must have committed an entry of its own term
+  → server.Get → raft.Node.ReadIndex   on the leader; it must have committed an entry of its own term
+                                       (a follower asks the leader: POST /raft/v1/ReadIndex)
   → readIndex = commitIndex; heartbeat round r to all peers
   → a majority echoes round r          proves it was still leader when the read arrived
-  → WaitApplied(readIndex)             the local store now holds every acknowledged write
-  ← value from kv.Store
+  → WaitApplied(readIndex)             on the node answering: its store now holds every acknowledged write
+  ← value from that node's kv.Store
 ```
 
-Reads write nothing to the log, so they cost one heartbeat round trip, not a disk write.
+Reads write nothing to the log, so they cost one heartbeat round trip, not a disk write. A follower read adds one HTTP round trip to the leader but serves the data from the follower's own copy (dissertation §6.4).
 
 ---
 

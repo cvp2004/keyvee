@@ -34,7 +34,15 @@ The fix is **ReadIndex** (§6.4 of Diego Ongaro's dissertation). Before answerin
 
 That costs one round of heartbeats, but nothing goes into the log and nothing touches the disk. The alternatives were to put every read through the log (a disk write per read) or to use time-based **leases** (fast, but only correct if clocks behave). The [decision log](../decisions.md) compares them.
 
-Followers don't serve reads. They answer `NOT_LEADER` with the leader's address, and the client follows it.
+### Reads on followers
+
+A follower runs the same check through the leader. It asks the leader for a read index (`POST /raft/v1/ReadIndex`); the leader does steps 1–3 and replies with the index. The follower then waits until **its own** copy has applied that index, and answers from it. That is just as linearizable as a read on the leader (dissertation §6.4), costs one extra round trip, and spreads the work of serving data across the cluster.
+
+### Writes on followers
+
+A follower forwards `Put` and `Delete` to the leader (`POST /raft/v1/Put`, `/Delete`) and passes back its answer. The leader never forwards again, so a request takes at most one extra hop. If the leader stepped down in the meantime, the client gets `UNAVAILABLE` and retries through the same node.
+
+Together, these mean **any node answers any request**, so a client given one node's address (`keyvee -endpoints localhost:7002 get x`) works through that node without ever being redirected.
 
 ## Writes: the lost reply problem
 
@@ -74,7 +82,7 @@ Sessions never expire, so the server keeps one small record per client ID it has
 | The server says | The client |
 |---|---|
 | Success, `NOT_FOUND`, `INVALID_ARGUMENT` | Returns it. These are definite answers. |
-| `NOT_LEADER` with an address | Remembers that leader and retries there immediately |
+| `NOT_LEADER` with an address | Remembers that leader and retries there immediately (current servers forward instead, but the client still handles it) |
 | `UNAVAILABLE`, no answer, or a 1s attempt timeout | Backs off (20ms, doubling up to 1s) and tries the next node |
 | Your `ctx` expires | Returns `ErrTimeout`. The write may or may not have happened. |
 

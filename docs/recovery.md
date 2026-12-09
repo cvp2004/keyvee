@@ -40,7 +40,7 @@ The rule behind every "yes": **as long as a majority of nodes is up and can talk
 1. Followers stop receiving heartbeats.
 2. The first to time out becomes a candidate in a new term and asks for votes. Only a node holding every committed entry can win (the election restriction).
 3. The new leader appends a no-op and commits it, which settles any writes the old leader left half-finished.
-4. Clients that were talking to the old leader get connection errors or timeouts, move on to another node, get redirected by `NOT_LEADER`, and retry. Their writes carry the same `seq`, so nothing is applied twice.
+4. Clients that were talking to the old leader get connection errors or timeouts, move on to another node, and retry there; a follower forwards the request to the new leader once it knows who that is. Writes carry the same `seq`, so nothing is applied twice.
 
 A write that the old leader **acknowledged** is committed, so it survives. A write it hadn't acknowledged yet may or may not survive; the client didn't get success, so either outcome is valid.
 

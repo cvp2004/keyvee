@@ -107,3 +107,5 @@ The project was developed on Windows, which surfaced three behaviours that Linux
 | Disable write deduplication | No |
 
 The second and third are real bugs that this test is simply too coarse to hit: the timing windows are microseconds wide, and four clients on two keys rarely line up inside them. They are covered by targeted tests instead (the restart regression test, the state-machine dedup tests). We'd rather record this than claim the chaos test proves more than it does.
+
+The same applies to follower reads. Skipping "wait until applied" on a follower was caught only once in three runs by a 50-write version of its test; at 200 writes, `TestFollowerReadSeesEveryAcknowledgedWrite` caught it in 5 runs out of 5.

@@ -128,6 +128,18 @@ The alternative, skipping bad records, could make a node forget a vote or an ack
 
 A "highest seq seen" design breaks when one client has concurrent requests. Keeping the set of applied seqs, trimmed by `first_pending`, handles concurrency at the cost of a slightly larger session record. Sessions never expire yet; that needs a deterministic clock in the log.
 
+## Serving clients from any node
+
+### Follower reads and write forwarding
+
+| Option | Verdict |
+|---|---|
+| Followers answer `NOT_LEADER`; the client goes to the leader (the original design) | Correct and simple, but only the leader serves data, and a client can't work through one chosen node |
+| Followers serve reads from their own copy, unchecked | Fast, but stale: you could write and then read the old value back |
+| **Follower reads (dissertation §6.4) plus write forwarding** | **Chosen**: the follower gets a read index from the leader and serves the read from its own copy once it has applied that index; writes are forwarded |
+
+The forwarding runs over the existing peer HTTP routes (`/raft/v1/...`), not through Raft messages. A follower read costs one extra round trip, and a forwarded write one extra hop. The client protocol didn't change: clients that follow `NOT_LEADER` hints still work.
+
 ## Tooling and process
 
 ### Plain CLI command names

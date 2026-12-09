@@ -48,7 +48,7 @@ func send(t *testing.T, h http.Handler, c call) (int, string) {
 }
 
 func TestHandlerServesKVMethods(t *testing.T) {
-	h := NewHandler(&fakeKV{data: map[string][]byte{}}, nil)
+	h := NewHandler(&fakeKV{data: map[string][]byte{}}, nil, nil)
 
 	if code, body := send(t, h, call{"POST", "/v1/Put", `{"key":"x","value":"NQ=="}`}); code != 200 || body != "{}" {
 		t.Fatalf("Put = %d %s, want 200 {}", code, body)
@@ -59,7 +59,7 @@ func TestHandlerServesKVMethods(t *testing.T) {
 }
 
 func TestHandlerErrors(t *testing.T) {
-	h := NewHandler(&fakeKV{data: map[string][]byte{}}, nil)
+	h := NewHandler(&fakeKV{data: map[string][]byte{}}, nil, nil)
 	tests := []struct {
 		name       string
 		req        call

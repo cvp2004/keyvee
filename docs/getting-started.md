@@ -109,6 +109,7 @@ status                show every node's role, term and progress
 help                  list commands and flags
 ```
 
+Every node answers every command, so `-endpoints` with one address pins you to that node: a follower forwards writes to the leader and serves reads from its own up-to-date copy.
 Exit codes: `0` success, `1` the command failed (e.g. key not found), `2` bad command line.
 
 ## Server flags

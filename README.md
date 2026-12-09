@@ -89,6 +89,8 @@ keyvee status              # every node's role, term, commit and applied index
 keyvee help                # list commands and flags
 ```
 
+Any node answers: a follower forwards writes to the leader and serves reads from its own copy, after checking with the leader that the copy is current. So `-endpoints localhost:7002` really talks to n2.
+
 ```
 $ keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 status
 ENDPOINT        ID  ROLE      TERM  LEADER          COMMIT  APPLIED

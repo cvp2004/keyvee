@@ -1,13 +1,6 @@
 package server
 
-import (
-	"errors"
-	"testing"
-
-	"github.com/cvp2004/keyvee/api"
-)
-
-func asAPIError(err error, target **api.Error) bool { return errors.As(err, target) }
+import "testing"
 
 // waitForValue blocks until s's local store holds want under key. It checks
 // again each time the node applies an entry.

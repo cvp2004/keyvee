@@ -22,7 +22,7 @@ About 3,300 lines of Go, and about 2,900 lines of tests across 82 test functions
 | Unit | every package | One type through its public API | Logic errors in one component |
 | Simulation | `internal/raft/sim_test.go`, `fault_test.go` | Whole clusters of Raft cores on a fake, seeded network | Consensus bugs under any interleaving of faults |
 | Live node | `internal/raft/node_test.go` | Real `Node`s with goroutines and timers, in-memory transport | Concurrency bugs in the wrapper |
-| Cluster | `internal/server/*_test.go` | Real servers over loopback HTTP, real disks | Integration bugs: HTTP, persistence, restarts, redirects |
+| Cluster | `internal/server/*_test.go` | Real servers over loopback HTTP, real disks | Integration bugs: HTTP, persistence, restarts, forwarding and follower reads |
 | Chaos | `internal/server/chaos_test.go` | Concurrent clients while leaders are killed, history checked for linearizability | What clients actually observe |
 
 ## The simulator

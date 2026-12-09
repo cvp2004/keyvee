@@ -46,6 +46,7 @@ type Server struct {
 	store *kv.Store
 	node  *raft.Node
 	peers *transport.Peers
+	fwd   *transport.Forwarder // sends client requests on to the leader when this node follows
 }
 
 // New builds a Server from cfg. It starts nothing; call Run.
@@ -71,7 +72,7 @@ func New(cfg Config) (*Server, error) {
 			otherIDs = append(otherIDs, id)
 		}
 	}
-	s := &Server{cfg: cfg, disk: disk, store: kv.New(), peers: transport.NewPeers(others)}
+	s := &Server{cfg: cfg, disk: disk, store: kv.New(), peers: transport.NewPeers(others), fwd: transport.NewForwarder()}
 	node, err := raft.New(raft.Config{
 		ID:                cfg.ID,
 		Peers:             otherIDs,
@@ -117,7 +118,7 @@ func (s *Server) Run(ctx context.Context) (err error) {
 	}
 	wg.Go(func() { s.peers.Run(ctx) })
 	wg.Go(func() { fail(s.node.Run(ctx)) })
-	wg.Go(func() { fail(transport.Serve(ctx, ln, transport.NewHandler(s, s.node))) })
+	wg.Go(func() { fail(transport.Serve(ctx, ln, transport.NewHandler(s, s.node, leaderOnly{s}))) })
 	wg.Wait()
 	return firstErr
 }
