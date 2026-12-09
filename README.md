@@ -86,10 +86,24 @@ keyvee put <key> <value>   # store value under key
 keyvee get <key>           # print the value under key
 keyvee delete <key>        # remove key
 keyvee status              # every node's role, term, commit and applied index
+keyvee shell               # interactive session: a prompt that runs the commands above
 keyvee help                # list commands and flags
 ```
 
-Any node answers: a follower forwards writes to the leader and serves reads from its own copy, after checking with the leader that the copy is current. So `-endpoints localhost:7002` really talks to n2.
+Any node answers: a follower forwards writes to the leader and serves reads from its own copy, after checking with the leader that the copy is current. So `-endpoints localhost:7002` really talks to n2. A session pinned to one node:
+
+```
+$ keyvee -endpoints localhost:7002 shell
+keyvee session on localhost:7002. Type help for commands, exit to leave.
+ENDPOINT        ID  ROLE      TERM  LEADER          COMMIT  APPLIED
+localhost:7002  n2  follower  1     localhost:7001  1       1
+keyvee@localhost:7002> put name alice smith
+keyvee@localhost:7002> get name
+alice smith
+keyvee@localhost:7002> exit
+```
+
+In a session, a value may contain spaces, `-timeout` applies to each command, and one client (one session ID) serves every command.
 
 ```
 $ keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 status

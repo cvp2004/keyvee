@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -95,5 +96,78 @@ func TestStatusShowsEveryNode(t *testing.T) {
 	if code != exitOK || !strings.Contains(stdout, "n1") || !strings.Contains(stdout, "leader") ||
 		!strings.Contains(stdout, "unreachable") {
 		t.Fatalf("status: exit %d, stdout:\n%s", code, stdout)
+	}
+}
+
+// runSession runs the shell command against store, feeding it input.
+func runSession(store fakeKV, input string) (code int, stdout, stderr string) {
+	var out, errOut bytes.Buffer
+	e := env{
+		stdin:  strings.NewReader(input),
+		stdout: &out,
+		stderr: &errOut,
+		dial:   func([]string) (kv, error) { return store, nil },
+	}
+	code = run(context.Background(), []string{"shell"}, e)
+	return code, out.String(), errOut.String()
+}
+
+func TestShellRunsCommandsUntilExit(t *testing.T) {
+	store := fakeKV{}
+	input := "put name alice with spaces\n" +
+		"get name\n" +
+		"delete name\n" +
+		"get name\n" +
+		"bogus\n" +
+		"put onlykey\n" +
+		"shell\n" +
+		"\n" +
+		"exit\n" +
+		"put after exit\n"
+	code, stdout, stderr := runSession(store, input)
+	if code != exitOK {
+		t.Fatalf("exit code %d, stderr %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "alice with spaces\n") {
+		t.Errorf("stdout lacks the value with spaces:\n%s", stdout)
+	}
+	for _, want := range []string{"not found", `unknown command "bogus"`, "usage: put <key> <value>", `unknown command "shell"`} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, stderr)
+		}
+	}
+	if _, ok := store["after"]; ok {
+		t.Error("a command after exit ran")
+	}
+}
+
+func TestShellEndsAtEndOfInput(t *testing.T) {
+	store := fakeKV{}
+	code, stdout, _ := runSession(store, "put a 1\nhelp")
+	if code != exitOK || string(store["a"]) != "1" || !strings.Contains(stdout, "put <key> <value>") {
+		t.Fatalf("exit %d, store %v, stdout:\n%s", code, store, stdout)
+	}
+}
+
+func TestSplitArgs(t *testing.T) {
+	tests := []struct {
+		in   string
+		n    int
+		want []string
+		ok   bool
+	}{
+		{"k v", 2, []string{"k", "v"}, true},
+		{"  k   a b  ", 2, []string{"k", "a b"}, true},
+		{"k", 2, nil, false},
+		{"k", 1, []string{"k"}, true},
+		{"", 1, nil, false},
+		{"", 0, nil, true},
+		{"extra", 0, nil, false},
+	}
+	for _, tt := range tests {
+		got, ok := splitArgs(tt.in, tt.n)
+		if ok != tt.ok || !slices.Equal(got, tt.want) {
+			t.Errorf("splitArgs(%q, %d) = %q, %v; want %q, %v", tt.in, tt.n, got, ok, tt.want, tt.ok)
+		}
 	}
 }

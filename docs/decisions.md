@@ -140,11 +140,15 @@ A "highest seq seen" design breaks when one client has concurrent requests. Keep
 
 The forwarding runs over the existing peer HTTP routes (`/raft/v1/...`), not through Raft messages. A follower read costs one extra round trip, and a forwarded write one extra hop. The client protocol didn't change: clients that follow `NOT_LEADER` hints still work.
 
+### An interactive session
+
+`keyvee shell` keeps one client for many commands, so the session keeps its client ID and its knowledge of the leader. Combined with any-node serving, `-endpoints localhost:7002 shell` is a session on n2.
+
 ## Tooling and process
 
 ### Plain CLI command names
 
-The CLI's commands are named after what they do, the same words the API and the Go client use: `put`, `get`, `delete`, `status`. An earlier version used themed names, which were more fun but made every example harder to follow, so they were replaced.
+The CLI's commands are named after what they do, the same words the API and the Go client use: `put`, `get`, `delete`, `status`, `shell`. An earlier version used themed names, which were more fun but made every example harder to follow, so they were replaced.
 
 ### No CLI commands for faults
 

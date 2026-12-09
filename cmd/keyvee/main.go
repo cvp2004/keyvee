@@ -38,38 +38,56 @@ type command struct {
 	name  string
 	args  []string // argument names, for usage text and arg-count checks
 	about string
-	run   func(ctx context.Context, c kv, args []string, stdout io.Writer) error
+	run   func(ctx context.Context, t term, args []string) error
+	// interactive commands run until the user quits: -timeout then applies
+	// to each command they run, not to the whole session.
+	interactive bool
+}
+
+// term is what a command works with: one client, and the terminal.
+type term struct {
+	c         kv
+	endpoints []string
+	in        io.Reader
+	out       io.Writer
+	errOut    io.Writer
+	timeout   time.Duration // -timeout, for commands an interactive one runs
+	commands  []command     // what an interactive command may run
 }
 
 var commands = []command{
 	{
 		name: "put", args: []string{"key", "value"}, about: "store value under key",
-		run: func(ctx context.Context, c kv, args []string, _ io.Writer) error {
-			return c.Put(ctx, args[0], []byte(args[1]))
+		run: func(ctx context.Context, t term, args []string) error {
+			return t.c.Put(ctx, args[0], []byte(args[1]))
 		},
 	},
 	{
 		name: "get", args: []string{"key"}, about: "print the value stored under key",
-		run: func(ctx context.Context, c kv, args []string, stdout io.Writer) error {
-			v, err := c.Get(ctx, args[0])
+		run: func(ctx context.Context, t term, args []string) error {
+			v, err := t.c.Get(ctx, args[0])
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(stdout, "%s\n", v)
+			_, err = fmt.Fprintf(t.out, "%s\n", v)
 			return err
 		},
 	},
 	{
 		name: "delete", args: []string{"key"}, about: "remove key",
-		run: func(ctx context.Context, c kv, args []string, _ io.Writer) error {
-			return c.Delete(ctx, args[0])
+		run: func(ctx context.Context, t term, args []string) error {
+			return t.c.Delete(ctx, args[0])
 		},
 	},
 	{
 		name: "status", about: "show every node's role, term and progress",
-		run: func(ctx context.Context, c kv, _ []string, stdout io.Writer) error {
-			return printStatus(stdout, c.Status(ctx))
+		run: func(ctx context.Context, t term, _ []string) error {
+			return printStatus(t.out, t.c.Status(ctx))
 		},
+	},
+	{
+		name: "shell", about: "start an interactive session on the endpoints",
+		run: runShell, interactive: true,
 	},
 }
 
@@ -82,13 +100,14 @@ const (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	code := run(ctx, os.Args[1:], env{stdout: os.Stdout, stderr: os.Stderr, dial: dialCluster})
+	code := run(ctx, os.Args[1:], env{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, dial: dialCluster})
 	stop()
 	os.Exit(code)
 }
 
 // env is everything the CLI uses from outside the process. Tests replace it.
 type env struct {
+	stdin  io.Reader
 	stdout io.Writer
 	stderr io.Writer
 	dial   func(endpoints []string) (kv, error)
@@ -125,9 +144,14 @@ func run(ctx context.Context, args []string, e env) int {
 		return exitError
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, inv.timeout)
-	defer cancel()
-	if err := inv.cmd.run(ctx, c, inv.args, e.stdout); err != nil {
+	t := term{c: c, endpoints: inv.endpoints, in: e.stdin, out: e.stdout, errOut: e.stderr,
+		timeout: inv.timeout, commands: commands}
+	if !inv.cmd.interactive {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, inv.timeout)
+		defer cancel()
+	}
+	if err := inv.cmd.run(ctx, t, inv.args); err != nil {
 		fmt.Fprintln(e.stderr, "keyvee:", err)
 		return exitError
 	}
@@ -179,7 +203,11 @@ func parse(args []string, stdout, stderr io.Writer) (inv invocation, code int, o
 }
 
 func findCommand(name string) (command, bool) {
-	for _, c := range commands {
+	return lookup(commands, name)
+}
+
+func lookup(cmds []command, name string) (command, bool) {
+	for _, c := range cmds {
 		if c.name == name {
 			return c, true
 		}

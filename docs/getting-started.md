@@ -106,10 +106,16 @@ put <key> <value>     store value under key
 get <key>             print the value under key
 delete <key>          delete key
 status                show every node's role, term and progress
+shell                 start an interactive session (help, exit inside it)
 help                  list commands and flags
 ```
 
-Every node answers every command, so `-endpoints` with one address pins you to that node: a follower forwards writes to the leader and serves reads from its own up-to-date copy.
+Every node answers every command, so `-endpoints` with one address pins you to that node: a follower forwards writes to the leader and serves reads from its own up-to-date copy. For a session on one node:
+
+```
+bin/keyvee -endpoints localhost:7002 shell
+```
+
 Exit codes: `0` success, `1` the command failed (e.g. key not found), `2` bad command line.
 
 ## Server flags

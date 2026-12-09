@@ -42,7 +42,7 @@ A follower runs the same check through the leader. It asks the leader for a read
 
 A follower forwards `Put` and `Delete` to the leader (`POST /raft/v1/Put`, `/Delete`) and passes back its answer. The leader never forwards again, so a request takes at most one extra hop. If the leader stepped down in the meantime, the client gets `UNAVAILABLE` and retries through the same node.
 
-Together, these mean **any node answers any request**, so a client given one node's address (`keyvee -endpoints localhost:7002 get x`) works through that node without ever being redirected.
+Together, these mean **any node answers any request**, so a client pinned to one node (`keyvee -endpoints localhost:7002 shell`) works without ever being redirected.
 
 ## Writes: the lost reply problem
 
