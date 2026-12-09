@@ -31,7 +31,7 @@ internal/raft/      consensus: elections, replication, snapshots
 internal/storage/   write-ahead log and snapshot persistence
 internal/transport/ RPC between nodes and clients
 docs/               design documents and the GitHub Pages site
-scripts/            development checks; cluster.sh runs a local 3-node cluster
+scripts/            development checks; cluster.sh (bash) and cluster.ps1 (PowerShell) run a local 3-node cluster
 ```
 
 Every package directory has a `CLAUDE.md` with its responsibility, allowed imports and rules.
@@ -74,6 +74,8 @@ bin/keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 status
 scripts/cluster.sh restart n2
 scripts/cluster.sh wipe            # stop all and delete ./data
 ```
+
+On Windows, run the same commands from PowerShell with `scriptsuster.ps1` (for example `.scriptsuster.ps1 start`, then `binkeyvee ...`). If PowerShell refuses to run scripts, use `powershell -ExecutionPolicy Bypass -File scriptsuster.ps1 start`.
 
 ## CLI
 
