@@ -48,6 +48,7 @@ If `save` fails, nothing is sent and `Run` returns the error. Raft's safety depe
 - A leader whose `nextIndex[p]` falls behind its log sends `InstallSnapshot`. While one is in flight (up to `electionTicks`), `p` gets plain heartbeats, so its timer keeps resetting without the snapshot being resent.
 - A follower keeps the entries after the snapshot if its log agrees at `lastIncludedIndex` (§7), and discards its log otherwise.
 - Proposals that a snapshot covers resolve with `ErrDropped`: the node can't tell whether they were applied.
+- Installing a snapshot from the leader must wake the applier even when no entry follows it: `core.hasWorkToApply` counts a pending snapshot, not just `commitIndex > lastApplied` (installing moves `lastApplied` up to `commitIndex`).
 
 ## ReadIndex
 

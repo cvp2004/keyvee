@@ -68,6 +68,16 @@ The clone works because each node records which tree owns it. Cloning gives both
 
 **What it doesn't fix.** Writing the encoded snapshot to disk still happens under the node's lock, like every other save. The ordered tree also makes range scans possible, but the API doesn't offer one yet.
 
+## A snapshot that never reached the state machine
+
+**Problem.** A new test for follower reads failed every time, always at log indexes 16, 32 or 64: exactly where the test cluster took snapshots. The follower knew index 16 was committed, yet had applied only up to 15, and waited for 16 until the test timed out.
+
+**Diagnosis.** A goroutine dump showed the follower's applier idle, waiting to be woken. The leader had committed entry 16 with the *other* follower's acknowledgement, compacted its log at 16 straight away, and sent this follower the **snapshot** instead of the entry. Installing a snapshot moves Raft's record of what was handed to the application (`lastApplied`) up to the commit index. The node only woke the applier when `commitIndex > lastApplied`, which was now false, so the snapshot sat unapplied until the next write happened to wake it.
+
+It had been there since snapshots were added. Every earlier test wrote again soon after, which hid it; a follower read waits for exactly that index and nothing else.
+
+**Fix.** Wake the applier when there are new entries **or** a snapshot to apply (`core.hasWorkToApply`). A `Node` test installs a snapshot with nothing after it and fails without the fix.
+
 ## Windows
 
 The project was developed on Windows, which surfaced three behaviours that Linux-centric references don't mention:

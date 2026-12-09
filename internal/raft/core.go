@@ -279,6 +279,14 @@ func (c *core) propose(data []byte) (index, term uint64, err error) {
 	return e.Index, e.Term, nil
 }
 
+// hasWorkToApply reports whether takeCommitted would return anything: new
+// committed entries, or a snapshot from the leader. A snapshot alone must
+// count, because installing one moves lastApplied up to commitIndex, so
+// comparing those two misses it.
+func (c *core) hasWorkToApply() bool {
+	return c.commitIndex > c.lastApplied || c.snapshotToApply
+}
+
 // takeCommitted returns what the state machine must apply next, in order: an
 // installed snapshot (or nil), then the entries committed since the last
 // call. It marks them applied.

@@ -311,3 +311,33 @@ func TestEntriesKeepApplyingWhileASnapshotEncodes(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A snapshot from the leader must reach the state machine even when no new
+// entry follows it: installing it alone must wake the applier.
+func TestInstalledSnapshotIsAppliedWithoutLaterEntries(t *testing.T) {
+	sm := &recorder{}
+	n, err := New(Config{ID: "n1", Peers: []string{"n2"}, Storage: &memStorage{},
+		Sender: netSender{&chanNet{}}, StateMachine: sm, TickInterval: time.Millisecond, ElectionTicks: 10_000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	done := make(chan error, 1)
+	go func() { done <- n.Run(ctx) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+
+	data, _ := json.Marshal([]string{"from the snapshot"})
+	n.Step(Message{Type: MsgInstallSnapshot, From: "n2", To: "n1", Term: 1,
+		Snapshot: &Snapshot{LastIncludedIndex: 5, LastIncludedTerm: 1, Data: data}})
+	if err := n.WaitApplied(ctx, 5); err != nil {
+		t.Fatalf("snapshot at index 5 was never applied: %v", err)
+	}
+	if got := sm.applied(); !slices.Equal(got, []string{"from the snapshot"}) {
+		t.Fatalf("state machine = %v, want the snapshot's data", got)
+	}
+}

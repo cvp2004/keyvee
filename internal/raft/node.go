@@ -258,14 +258,14 @@ func (n *Node) update(f func(c *core)) {
 		return
 	}
 	msgs := n.c.takeMsgs()
-	hasCommitted := n.c.commitIndex > n.c.lastApplied
+	hasWork := n.c.hasWorkToApply()
 	n.notifyLocked()
 	n.mu.Unlock()
 
 	for _, m := range msgs {
 		n.sender.Send(m)
 	}
-	if hasCommitted {
+	if hasWork {
 		select {
 		case n.applyNeeded <- struct{}{}:
 		default: // already woken
