@@ -49,21 +49,21 @@ func runCLI(store fakeKV, args ...string) (code int, stdout, stderr string) {
 	return code, out.String(), errOut.String()
 }
 
-func TestCatchDexRelease(t *testing.T) {
+func TestPutGetDelete(t *testing.T) {
 	store := fakeKV{}
 
-	if code, _, stderr := runCLI(store, "catch", "pika", "chu"); code != exitOK {
-		t.Fatalf("catch: exit %d, stderr %q", code, stderr)
+	if code, _, stderr := runCLI(store, "put", "name", "alice"); code != exitOK {
+		t.Fatalf("put: exit %d, stderr %q", code, stderr)
 	}
-	if code, stdout, _ := runCLI(store, "dex", "pika"); code != exitOK || stdout != "chu\n" {
-		t.Fatalf("dex: exit %d, stdout %q; want 0, %q", code, stdout, "chu\n")
+	if code, stdout, _ := runCLI(store, "get", "name"); code != exitOK || stdout != "alice\n" {
+		t.Fatalf("get: exit %d, stdout %q; want 0, %q", code, stdout, "alice\n")
 	}
-	if code, _, stderr := runCLI(store, "release", "pika"); code != exitOK {
-		t.Fatalf("release: exit %d, stderr %q", code, stderr)
+	if code, _, stderr := runCLI(store, "delete", "name"); code != exitOK {
+		t.Fatalf("delete: exit %d, stderr %q", code, stderr)
 	}
-	code, _, stderr := runCLI(store, "dex", "pika")
+	code, _, stderr := runCLI(store, "get", "name")
 	if code != exitError || !strings.Contains(stderr, "not found") {
-		t.Fatalf("dex after release: exit %d, stderr %q; want 1 and a not-found message", code, stderr)
+		t.Fatalf("get after delete: exit %d, stderr %q; want 1 and a not-found message", code, stderr)
 	}
 }
 
@@ -75,9 +75,9 @@ func TestUsageErrors(t *testing.T) {
 	}{
 		{"no command", nil, exitUsage},
 		{"unknown command", []string{"evolve"}, exitUsage},
-		{"too few args", []string{"catch", "pika"}, exitUsage},
-		{"too many args", []string{"dex", "a", "b"}, exitUsage},
-		{"bad flag", []string{"-nope", "dex", "a"}, exitUsage},
+		{"too few args", []string{"put", "name"}, exitUsage},
+		{"too many args", []string{"get", "a", "b"}, exitUsage},
+		{"bad flag", []string{"-nope", "get", "a"}, exitUsage},
 		{"help command", []string{"help"}, exitOK},
 		{"help flag", []string{"-h"}, exitOK},
 	}
@@ -90,10 +90,10 @@ func TestUsageErrors(t *testing.T) {
 	}
 }
 
-func TestPartyShowsEveryNode(t *testing.T) {
-	code, stdout, _ := runCLI(fakeKV{}, "party")
+func TestStatusShowsEveryNode(t *testing.T) {
+	code, stdout, _ := runCLI(fakeKV{}, "status")
 	if code != exitOK || !strings.Contains(stdout, "n1") || !strings.Contains(stdout, "leader") ||
 		!strings.Contains(stdout, "unreachable") {
-		t.Fatalf("party: exit %d, stdout:\n%s", code, stdout)
+		t.Fatalf("status: exit %d, stdout:\n%s", code, stdout)
 	}
 }

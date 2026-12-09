@@ -53,7 +53,7 @@ The HTTP API is an internal contract between `client/` and the server. Nobody ca
 | `POST /v1/Status` | `{}` | `200` `{"id":"n1","role":"leader","term":3,"leader":"localhost:7001","commit_index":42,"applied_index":42,"last_index":42}` |
 
 - `Delete` of a missing key succeeds: deletes are idempotent.
-- `Status` is answered by **any** node with its own view (no leader needed). It is for operators (`keyvee party`), not for reading data.
+- `Status` is answered by **any** node with its own view (no leader needed). It is for operators (`keyvee status`), not for reading data.
 - Every success response is a JSON object, even if empty, so new response fields can be added later without breaking clients.
 - Adding an operation means adding a new `/v1/<Method>` with its own request/response structs in `api/`.
 

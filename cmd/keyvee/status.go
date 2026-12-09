@@ -8,8 +8,8 @@ import (
 	"github.com/cvp2004/keyvee/client"
 )
 
-// printParty writes one line per node: who it is and how far it has got.
-func printParty(w io.Writer, nodes []client.NodeStatus) error {
+// printStatus writes one line per node: who it is and how far it has got.
+func printStatus(w io.Writer, nodes []client.NodeStatus) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "ENDPOINT\tID\tROLE\tTERM\tLEADER\tCOMMIT\tAPPLIED")
 	for _, n := range nodes {

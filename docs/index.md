@@ -21,11 +21,11 @@ A small distributed key-value store that stays correct when machines crash and n
 Run three `keyveed` processes and they behave like one reliable key-value store:
 
 ```
-$ keyvee catch pikachu electric     # put
-$ keyvee dex pikachu                # get
-electric
-$ keyvee release pikachu            # delete
-$ keyvee party                      # who's leading, and how far each node has got
+$ keyvee put name alice
+$ keyvee get name
+alice
+$ keyvee delete name
+$ keyvee status              # who's leading, and how far each node has got
 ```
 
 Kill any one node and the cluster keeps answering. Kill all of them and restart, and every acknowledged write is still there.

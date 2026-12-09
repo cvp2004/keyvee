@@ -8,11 +8,11 @@ import (
 
 func TestPutThenGetReturnsValue(t *testing.T) {
 	s := New()
-	s.Put("pikachu", []byte("electric"))
+	s.Put("name", []byte("alice"))
 
-	got, err := s.Get("pikachu")
-	if err != nil || string(got) != "electric" {
-		t.Fatalf("Get = %q, %v; want %q, nil", got, err, "electric")
+	got, err := s.Get("name")
+	if err != nil || string(got) != "alice" {
+		t.Fatalf("Get = %q, %v; want %q, nil", got, err, "alice")
 	}
 }
 

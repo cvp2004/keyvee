@@ -43,13 +43,13 @@ type command struct {
 
 var commands = []command{
 	{
-		name: "catch", args: []string{"key", "value"}, about: "store value under key (put)",
+		name: "put", args: []string{"key", "value"}, about: "store value under key",
 		run: func(ctx context.Context, c kv, args []string, _ io.Writer) error {
 			return c.Put(ctx, args[0], []byte(args[1]))
 		},
 	},
 	{
-		name: "dex", args: []string{"key"}, about: "print the value stored under key (get)",
+		name: "get", args: []string{"key"}, about: "print the value stored under key",
 		run: func(ctx context.Context, c kv, args []string, stdout io.Writer) error {
 			v, err := c.Get(ctx, args[0])
 			if err != nil {
@@ -60,15 +60,15 @@ var commands = []command{
 		},
 	},
 	{
-		name: "release", args: []string{"key"}, about: "remove key (delete)",
+		name: "delete", args: []string{"key"}, about: "remove key",
 		run: func(ctx context.Context, c kv, args []string, _ io.Writer) error {
 			return c.Delete(ctx, args[0])
 		},
 	},
 	{
-		name: "party", about: "show every node's role, term and progress",
+		name: "status", about: "show every node's role, term and progress",
 		run: func(ctx context.Context, c kv, _ []string, stdout io.Writer) error {
-			return printParty(stdout, c.Status(ctx))
+			return printStatus(stdout, c.Status(ctx))
 		},
 	},
 }
@@ -187,7 +187,7 @@ func findCommand(name string) (command, bool) {
 	return command{}, false
 }
 
-// synopsis returns e.g. "catch <key> <value>".
+// synopsis returns e.g. "put <key> <value>".
 func (c command) synopsis() string {
 	parts := []string{c.name}
 	for _, a := range c.args {

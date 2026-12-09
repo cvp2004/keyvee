@@ -35,7 +35,7 @@ case "${1:-}" in
 start)
 	go build -o bin/ ./cmd/...
 	for id in "${ids[@]}"; do start_node "$id"; done
-	echo "try: bin/keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 party"
+	echo "try: bin/keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 status"
 	;;
 stop) for id in "${ids[@]}"; do stop_node "$id"; done ;;
 kill) stop_node "${2:?node id, e.g. n2}" ;;

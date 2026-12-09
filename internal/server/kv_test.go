@@ -41,12 +41,12 @@ func TestInvalidRequestsReturnInvalidArgument(t *testing.T) {
 
 func TestWritesReplicateToEveryNode(t *testing.T) {
 	tc, ctx := startCluster(t, 3), testContext(t)
-	if err := tc.put(ctx, "pikachu", "electric"); err != nil {
+	if err := tc.put(ctx, "name", "alice"); err != nil {
 		t.Fatal(err)
 	}
 	// Every node applies the entry soon after commit; wait for each store.
 	for _, id := range tc.ids {
-		waitForValue(t, tc.node(id), "pikachu", "electric")
+		waitForValue(t, tc.node(id), "name", "alice")
 	}
 }
 

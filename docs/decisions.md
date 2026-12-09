@@ -130,13 +130,13 @@ A "highest seq seen" design breaks when one client has concurrent requests. Keep
 
 ## Tooling and process
 
-### Pokémon-themed CLI
+### Plain CLI command names
 
-`catch`, `dex`, `release`, `party`. It's a learning project, and it's more fun.
+The CLI's commands are named after what they do, the same words the API and the Go client use: `put`, `get`, `delete`, `status`. An earlier version used themed names, which were more fun but made every example harder to follow, so they were replaced.
 
-### `faint` and `battle` dropped
+### No CLI commands for faults
 
-They were planned as CLI commands to kill a node and run a fault scenario. Killing a process is the operating system's job (`scripts/cluster.sh kill n2`), and fault scenarios belong in the tests, where their results are actually checked.
+Commands to kill a node and to run a fault scenario were planned and then dropped. Killing a process is the operating system's job (`scripts/cluster.sh kill n2`), and fault scenarios belong in the tests, where their results are actually checked.
 
 ### Strict lint, enforced in CI
 
@@ -150,4 +150,4 @@ They were planned as CLI commands to kill a node and run a fault scenario. Killi
 | Sharding across several Raft groups | Out of scope for one consensus group |
 | Session expiry | Needs a deterministic clock carried in the log |
 | Snapshot chunking | Snapshots travel in one message; fine at this size |
-| Metrics | `keyvee party` covers the basics |
+| Metrics | `keyvee status` covers the basics |

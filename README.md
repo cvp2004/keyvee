@@ -58,8 +58,8 @@ bin/keyveed -id n1 -peers $P
 bin/keyveed -id n2 -peers $P
 bin/keyveed -id n3 -peers $P
 
-bin/keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 catch pikachu electric
-bin/keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 dex pikachu   # electric
+bin/keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 put name alice
+bin/keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 get name   # alice
 ```
 
 A single node needs no flags: `bin/keyveed` serves on `localhost:7001`.
@@ -68,9 +68,9 @@ Or let the script do it, then crash the leader and watch the cluster recover:
 
 ```
 scripts/cluster.sh start
-bin/keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 party
-scripts/cluster.sh kill n2         # whichever node `party` shows as leader
-bin/keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 party
+bin/keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 status
+scripts/cluster.sh kill n2         # whichever node `status` shows as leader
+bin/keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 status
 scripts/cluster.sh restart n2
 scripts/cluster.sh wipe            # stop all and delete ./data
 ```
@@ -80,22 +80,22 @@ scripts/cluster.sh wipe            # stop all and delete ./data
 ```
 keyvee [-endpoints host:port,...] [-timeout 5s] <command> [args]
 
-keyvee catch <key> <value>   # put
-keyvee dex <key>             # get
-keyvee release <key>         # delete
-keyvee party                 # every node's role, term, commit and applied index
-keyvee help                  # list commands and flags
+keyvee put <key> <value>   # store value under key
+keyvee get <key>           # print the value under key
+keyvee delete <key>        # remove key
+keyvee status              # every node's role, term, commit and applied index
+keyvee help                # list commands and flags
 ```
 
 ```
-$ keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 party
+$ keyvee -endpoints localhost:7001,localhost:7002,localhost:7003 status
 ENDPOINT        ID  ROLE      TERM  LEADER          COMMIT  APPLIED
 localhost:7001  n1  leader    1     localhost:7001  2       2
 localhost:7002  n2  follower  1     localhost:7001  2       2
 localhost:7003  -   unreachable  -  -               -       -
 ```
 
-The earlier plan for `faint` (kill a node) and `battle` (run a fault scenario) was dropped. Killing a process is the OS's job (Ctrl+C a `keyveed`), and the fault scenarios live in the test suites, where their results are checked automatically. See [Testing](https://cvp2004.github.io/keyvee/testing/).
+There are no CLI commands to kill a node or run a fault scenario. Killing a process is the OS's job (Ctrl+C a `keyveed`), and the fault scenarios live in the test suites, where their results are checked automatically. See [Testing](https://cvp2004.github.io/keyvee/testing/).
 
 ## Development
 

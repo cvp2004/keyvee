@@ -36,9 +36,9 @@ You get two programs:
 
 ```
 bin/keyveed                          # serves on localhost:7001, data in ./data/n1
-bin/keyvee catch pikachu electric    # in another terminal
-bin/keyvee dex pikachu
-electric
+bin/keyvee put name alice    # in another terminal
+bin/keyvee get name
+alice
 ```
 
 A single node is already durable (stop it, start it, your data is there) but not fault-tolerant: if it's down, the store is down.
@@ -64,8 +64,8 @@ Give the client every node. It finds the leader on its own:
 
 ```
 E=localhost:7001,localhost:7002,localhost:7003
-bin/keyvee -endpoints $E catch squirtle water
-bin/keyvee -endpoints $E party
+bin/keyvee -endpoints $E put color blue
+bin/keyvee -endpoints $E status
 ENDPOINT        ID  ROLE      TERM  LEADER          COMMIT  APPLIED
 localhost:7001  n1  follower  1     localhost:7002  2       2
 localhost:7002  n2  leader    1     localhost:7002  2       2
@@ -78,9 +78,9 @@ Kill the leader and keep using the cluster:
 
 ```
 scripts/cluster.sh kill n2            # the leader in the output above
-bin/keyvee -endpoints $E dex squirtle
-water
-bin/keyvee -endpoints $E party
+bin/keyvee -endpoints $E get color
+blue
+bin/keyvee -endpoints $E status
 ENDPOINT        ID  ROLE         TERM  LEADER          COMMIT  APPLIED
 localhost:7001  n1  follower     4     localhost:7003  4       4
 localhost:7002  -   unreachable  -     -               -       -
@@ -99,10 +99,10 @@ scripts/cluster.sh wipe               # stop everything and delete ./data
 ```
 keyvee [-endpoints host:port,...] [-timeout 5s] <command> [args]
 
-catch <key> <value>   store value under key
-dex <key>             print the value under key
-release <key>         delete key
-party                 show every node's role, term and progress
+put <key> <value>     store value under key
+get <key>             print the value under key
+delete <key>          delete key
+status                show every node's role, term and progress
 help                  list commands and flags
 ```
 

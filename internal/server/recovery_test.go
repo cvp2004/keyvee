@@ -7,14 +7,14 @@ import (
 
 func TestSingleNodeKeepsDataAcrossRestart(t *testing.T) {
 	tc, ctx := startCluster(t, 1), testContext(t)
-	if err := tc.put(ctx, "squirtle", "water"); err != nil {
+	if err := tc.put(ctx, "color", "blue"); err != nil {
 		t.Fatal(err)
 	}
 	tc.kill("n1")
 	tc.restart("n1")
 
-	if got, err := tc.get(ctx, "squirtle"); err != nil || got != "water" {
-		t.Fatalf("Get after restart = %q, %v; want water", got, err)
+	if got, err := tc.get(ctx, "color"); err != nil || got != "blue" {
+		t.Fatalf("Get after restart = %q, %v; want blue", got, err)
 	}
 }
 

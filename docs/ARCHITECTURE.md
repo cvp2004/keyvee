@@ -73,7 +73,7 @@ Why it's shaped this way:
 ### Egg stage (single node, no Raft)
 
 ```
-keyvee catch x 5
+keyvee put x 5
   → client.Put                         client/
   → POST /v1/Put {"key","value"}       wire format: docs/api.md
   → transport handler decodes          internal/transport
@@ -85,7 +85,7 @@ keyvee catch x 5
 ### With Raft (stage 2 onward)
 
 ```
-keyvee catch x 5
+keyvee put x 5
   → client.Put → POST /v1/Put           any node; followers answer NOT_LEADER + leader address
   → server.Put → raft.Node.Propose      leader appends the entry to its log
   → AppendEntries to followers          transport.Peers, batched HTTP POSTs to /raft/v1/Messages
@@ -97,7 +97,7 @@ keyvee catch x 5
 ### Reads (ReadIndex)
 
 ```
-keyvee dex x
+keyvee get x
   → server.Get → raft.Node.ReadIndex   leader only; it must have committed an entry of its own term
   → readIndex = commitIndex; heartbeat round r to all peers
   → a majority echoes round r          proves it was still leader when the read arrived
