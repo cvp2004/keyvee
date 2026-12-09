@@ -80,9 +80,13 @@ stop_node() {
 		if kill -0 "$pid" 2>/dev/null; then
 			echo "warning: $1 (pid $pid) is still running" >&2
 		else
-			echo "stopped $1"
+			echo "stopped $1 (pid $pid)"
 		fi
 		rm -f "data/$1.pid"
+	elif port_open "$(port_of "$1")"; then
+		echo "$1 has no pid file here, but port $(port_of "$1") is in use; if you started it by hand, stop it with Ctrl+C in its terminal" >&2
+	else
+		echo "$1 isn't running"
 	fi
 }
 

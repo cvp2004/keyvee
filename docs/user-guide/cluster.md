@@ -33,7 +33,7 @@ The script checks before it starts anything, and stops with a message instead of
 | `port 7001, needed by n1, is in use by <program> (pid 1234)` | Another program (or a node you started by hand) holds the port | Stop that program. The bash script can't name it; it shows how to find it. |
 | `n3 exited at startup; last lines of data/n3.log:` followed by the error | The node started and failed, e.g. its data folder is damaged | Read the error; `wipe` to start over |
 
-Use one script per cluster: the bash and PowerShell scripts don't read each other's process IDs.
+Use one script per cluster: the bash and PowerShell scripts don't read each other's process IDs. The PowerShell script's `kill` and `stop` also find nodes you started by hand, through their ports; the bash script can't, and tells you to stop those with Ctrl+C.
 
 **Or by hand**, one terminal per node. Every node gets the same `-peers` list:
 

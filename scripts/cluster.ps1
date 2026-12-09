@@ -26,13 +26,17 @@ function Get-PortOwner([int]$port) {
     if ($conn) { Get-Process -Id $conn.OwningProcess -ErrorAction SilentlyContinue }
 }
 
-# Get-RunningNode returns node $id's keyveed process if its pid file names one.
+# Get-RunningNode returns node $id's keyveed process: the one its pid file
+# names, or else the keyveed listening on its port (a node started by hand).
 # The name may be keyveed.exe~: go build renames a running binary it replaces.
 function Get-RunningNode([string]$id) {
     $pidFile = "data\$id.pid"
-    if (-not (Test-Path $pidFile)) { return }
-    $proc = Get-Process -Id ([int](Get-Content $pidFile)) -ErrorAction SilentlyContinue
-    if ($proc -and $proc.ProcessName -like 'keyveed*') { $proc }
+    if (Test-Path $pidFile) {
+        $proc = Get-Process -Id ([int](Get-Content $pidFile)) -ErrorAction SilentlyContinue
+        if ($proc -and $proc.ProcessName -like 'keyveed*') { return $proc }
+    }
+    $owner = Get-PortOwner (Get-Port $id)
+    if ($owner -and $owner.ProcessName -like 'keyveed*') { $owner }
 }
 
 # Assert-CanStart throws if node $id is running or another program holds its port.
@@ -72,17 +76,21 @@ function Start-Node([string]$id) {
 
 function Stop-Node([string]$id) {
     $proc = Get-RunningNode $id
-    if (-not $proc) { return }
+    if (-not $proc) {
+        Remove-Item "data\$id.pid" -ErrorAction SilentlyContinue # left by a node that exited
+        return "$id isn't running"
+    }
     try {
         Stop-Process -Id $proc.Id -Force -ErrorAction Stop
         Wait-Process -Id $proc.Id -Timeout 5 -ErrorAction Stop # until it lets go of its files
     } catch {
         if (Get-Process -Id $proc.Id -ErrorAction SilentlyContinue) {
             Write-Warning "couldn't stop $id (pid $($proc.Id)): $_"
+            return
         }
     }
-    Remove-Item "data\$id.pid"
-    "stopped $id"
+    Remove-Item "data\$id.pid" -ErrorAction SilentlyContinue
+    "stopped $id (pid $($proc.Id))"
 }
 
 function Get-NodeId {
