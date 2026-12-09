@@ -27,11 +27,12 @@ function Get-PortOwner([int]$port) {
 }
 
 # Get-RunningNode returns node $id's keyveed process if its pid file names one.
+# The name may be keyveed.exe~: go build renames a running binary it replaces.
 function Get-RunningNode([string]$id) {
     $pidFile = "data\$id.pid"
     if (-not (Test-Path $pidFile)) { return }
     $proc = Get-Process -Id ([int](Get-Content $pidFile)) -ErrorAction SilentlyContinue
-    if ($proc -and $proc.ProcessName -eq 'keyveed') { $proc }
+    if ($proc -and $proc.ProcessName -like 'keyveed*') { $proc }
 }
 
 # Assert-CanStart throws if node $id is running or another program holds its port.
@@ -57,7 +58,7 @@ function Start-Node([string]$id) {
     for ($i = 0; $i -lt 50; $i++) {
         Start-Sleep -Milliseconds 100
         $owner = Get-PortOwner $port
-        if ($owner -and $owner.ProcessName -eq 'keyveed') {
+        if ($owner -and $owner.ProcessName -like 'keyveed*') {
             Set-Content "data\$id.pid" $owner.Id
             return "started $id (pid $($owner.Id))"
         }
