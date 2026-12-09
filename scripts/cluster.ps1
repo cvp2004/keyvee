@@ -18,48 +18,69 @@ Set-Location (Split-Path $PSScriptRoot -Parent)
 $ids = 'n1', 'n2', 'n3'
 $peers = 'n1=localhost:7001,n2=localhost:7002,n3=localhost:7003'
 
+function Get-Port([string]$id) { 7000 + [int]$id.Substring(1) }
+
+# Get-PortOwner returns the process listening on $port, or $null.
+function Get-PortOwner([int]$port) {
+    $conn = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($conn) { Get-Process -Id $conn.OwningProcess -ErrorAction SilentlyContinue }
+}
+
+# Get-RunningNode returns node $id's keyveed process if its pid file names one.
+function Get-RunningNode([string]$id) {
+    $pidFile = "data\$id.pid"
+    if (-not (Test-Path $pidFile)) { return }
+    $proc = Get-Process -Id ([int](Get-Content $pidFile)) -ErrorAction SilentlyContinue
+    if ($proc -and $proc.ProcessName -eq 'keyveed') { $proc }
+}
+
+# Assert-CanStart throws if node $id is running or another program holds its port.
+function Assert-CanStart([string]$id) {
+    $running = Get-RunningNode $id
+    if ($running) {
+        throw "$id is already running (pid $($running.Id)); stop it first: scripts\cluster.ps1 kill $id"
+    }
+    $port = Get-Port $id
+    $owner = Get-PortOwner $port
+    if ($owner) {
+        throw "port $port, needed by $id, is in use by $($owner.ProcessName) (pid $($owner.Id)); stop that program first"
+    }
+}
+
 function Start-Node([string]$id) {
     New-Item -ItemType Directory -Force data | Out-Null
     # cmd owns the log redirect, so this PowerShell session doesn't keep the
     # log file open after the node stops.
     $line = "bin\keyveed.exe -id $id -peers $peers -data-dir data/$id 2>> data\$id.log"
     $shell = Start-Process cmd.exe -ArgumentList '/c', $line -WindowStyle Hidden -PassThru
-    $node = $null
-    for ($i = 0; $i -lt 50 -and -not $node; $i++) {
-        Start-Sleep -Milliseconds 100
-        $node = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($shell.Id) AND Name='keyveed.exe'"
-    }
-    if (-not $node) { throw "$id didn't start; see data\$id.log" }
-    Set-Content "data\$id.pid" $node.ProcessId
-    Wait-Port $id
-    "started $id (pid $($node.ProcessId))"
-}
-
-# Wait-Port waits up to 5s for the node's port to accept connections.
-function Wait-Port([string]$id) {
-    $port = 7000 + [int]$id.Substring(1)
+    $port = Get-Port $id
     for ($i = 0; $i -lt 50; $i++) {
-        $c = [System.Net.Sockets.TcpClient]::new()
-        try { $c.Connect('localhost', $port); return }
-        catch { Start-Sleep -Milliseconds 100 }
-        finally { $c.Dispose() }
+        Start-Sleep -Milliseconds 100
+        $owner = Get-PortOwner $port
+        if ($owner -and $owner.ProcessName -eq 'keyveed') {
+            Set-Content "data\$id.pid" $owner.Id
+            return "started $id (pid $($owner.Id))"
+        }
+        if ($shell.HasExited) { # keyveed exited; cmd exits with it
+            $last = Get-Content "data\$id.log" -Tail 3 -ErrorAction SilentlyContinue
+            throw "$id exited at startup; last lines of data\${id}.log:`n$($last -join "`n")"
+        }
     }
     Write-Warning "$id isn't listening on port $port yet; see data\$id.log"
 }
 
 function Stop-Node([string]$id) {
-    $pidFile = "data\$id.pid"
-    if (-not (Test-Path $pidFile)) { return }
-    $procId = [int](Get-Content $pidFile)
+    $proc = Get-RunningNode $id
+    if (-not $proc) { return }
     try {
-        Stop-Process -Id $procId -Force -ErrorAction Stop
-        Wait-Process -Id $procId -Timeout 5 -ErrorAction Stop # until it lets go of its files
+        Stop-Process -Id $proc.Id -Force -ErrorAction Stop
+        Wait-Process -Id $proc.Id -Timeout 5 -ErrorAction Stop # until it lets go of its files
     } catch {
-        if (Get-Process -Id $procId -ErrorAction SilentlyContinue) {
-            Write-Warning "couldn't stop $id (pid $procId): $_"
+        if (Get-Process -Id $proc.Id -ErrorAction SilentlyContinue) {
+            Write-Warning "couldn't stop $id (pid $($proc.Id)): $_"
         }
     }
-    Remove-Item $pidFile
+    Remove-Item "data\$id.pid"
     "stopped $id"
 }
 
@@ -70,6 +91,7 @@ function Get-NodeId {
 
 switch ($Command) {
     'start' {
+        foreach ($id in $ids) { Assert-CanStart $id }
         go build -o bin/ ./cmd/...
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         foreach ($id in $ids) { Start-Node $id }
@@ -77,7 +99,11 @@ switch ($Command) {
     }
     'stop' { foreach ($id in $ids) { Stop-Node $id } }
     'kill' { Stop-Node (Get-NodeId) }
-    'restart' { Start-Node (Get-NodeId) }
+    'restart' {
+        $id = Get-NodeId
+        Assert-CanStart $id
+        Start-Node $id
+    }
     'wipe' {
         foreach ($id in $ids) { Stop-Node $id }
         Start-Sleep -Milliseconds 300 # cmd exits just after its keyveed does

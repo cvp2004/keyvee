@@ -25,6 +25,16 @@ Three servers on `localhost:7001`, `7002` and `7003`, on one machine. The cluste
 
 If PowerShell refuses to run scripts: `powershell -ExecutionPolicy Bypass -File scripts\cluster.ps1 start`.
 
+The script checks before it starts anything, and stops with a message instead of starting a broken cluster:
+
+| You see | Meaning | What to do |
+|---|---|---|
+| `n1 is already running (pid 11748); stop it first: ...` | This cluster is already up | Use it, or `stop` it first |
+| `port 7001, needed by n1, is in use by <program> (pid 1234)` | Another program (or a node you started by hand) holds the port | Stop that program. The bash script can't name it; it shows how to find it. |
+| `n3 exited at startup; last lines of data/n3.log:` followed by the error | The node started and failed, e.g. its data folder is damaged | Read the error; `wipe` to start over |
+
+Use one script per cluster: the bash and PowerShell scripts don't read each other's process IDs.
+
 **Or by hand**, one terminal per node. Every node gets the same `-peers` list:
 
 ```
