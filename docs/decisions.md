@@ -176,3 +176,29 @@ Commands to kill a node and to run a fault scenario were planned and then droppe
 | Session expiry | Needs a deterministic clock carried in the log |
 | Snapshot chunking | Snapshots travel in one message; fine at this size |
 | Metrics | `keyvee status` covers the basics |
+| A storage engine for data larger than RAM | The data fits in memory at this scale; see the survey below |
+
+### If data outgrows memory: a copy-on-write B+tree
+
+Today keyvee keeps all data in memory and uses the disk only to rebuild it ([The on-disk format](how-it-works/persistence.md#the-on-disk-format)). Widely used stores fall into three families:
+
+| Family | Examples | How they store data |
+|---|---|---|
+| In-memory state, log and snapshots | ZooKeeper; Consul and Nomad (go-memdb); Redis (RDB snapshots plus an append-only file) | Like keyvee today. Data must fit in RAM. |
+| Copy-on-write B+tree on disk | etcd (bbolt); B-trees also in FoundationDB and DynamoDB | Pages are copied on write and a new root is swapped in atomically. Reads are one walk down the tree. |
+| LSM tree | TiKV (RocksDB), CockroachDB (Pebble), Cassandra, ScyllaDB | Writes go to a memtable, then to sorted files merged in the background (compaction) |
+
+| Option for keyvee | Verdict |
+|---|---|
+| Stay in memory | **Current**: right while data fits in RAM; ZooKeeper and Consul work this way |
+| LSM tree | Rejected for now: its main gain, turning random writes into sequential ones, is already provided by the Raft WAL. Compaction, bloom filters and multi-level reads are a lot of machinery. Revisit for write-heavy data many times larger than RAM. |
+| **Copy-on-write B+tree (the etcd/bbolt model)** | **The next step, if needed**: the in-memory tree's copy-on-write idea moved to disk pages |
+
+Why the B+tree fits:
+
+- **Lazy commits.** The Raft WAL already makes each write durable, so the data file can commit applied entries in batches (etcd does so every 100 ms or so). It records the last applied index; after a crash, only later log entries are replayed.
+- **Cheap snapshots.** A read transaction is a frozen, consistent view of the file, so `InstallSnapshot` can stream it instead of encoding the whole store.
+- **Less machinery than an LSM.** Pages, a free-page list and an atomic root swap.
+- **Standard library only.** `os.File`'s `ReadAt` and `WriteAt` plus a small page cache. Memory-mapping, as bbolt does, would need OS-specific calls.
+
+Its costs: every commit copies the path from leaf to root (batching softens it), freed pages must be tracked, and the file doesn't shrink by itself.

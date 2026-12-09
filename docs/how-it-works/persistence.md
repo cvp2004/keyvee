@@ -40,15 +40,76 @@ Two properties fall out of that order:
 
 If the write fails (disk full, I/O error), the node stops. Nothing that depended on the lost write is sent.
 
-## The write-ahead log (WAL)
+## The on-disk format
 
-One append-only file, `data/<id>/wal`. Each record is framed like this:
+keyvee has no on-disk tree or table. The data lives in memory (the B-tree described below), and the disk holds just enough to rebuild it after a crash: two files per node.
+
+| File | Contents | Written how |
+|---|---|---|
+| `data/<id>/wal` | The write-ahead log: records, oldest first | Appended, then fsynced, before anything is acknowledged |
+| `data/<id>/snapshot` | One record: the whole state at some log index. Absent until the first snapshot. | Replaced atomically (see [Snapshots and compaction](#snapshots-and-compaction)) |
+
+The format has three layers, one per package.
+
+### Layer 1: record framing (`internal/storage`)
+
+Every record in both files:
 
 ```
-| length (4 bytes) | CRC-32C of payload (4 bytes) | payload |
+┌──────────────────┬────────────────────────┬────────────────┐
+│ length           │ CRC-32C of payload     │ payload        │
+│ uint32, little-  │ uint32, little-endian  │ length bytes,  │
+│ endian, 4 bytes  │ 4 bytes                │ at most 256 MiB│
+└──────────────────┴────────────────────────┴────────────────┘
 ```
 
-Raft writes two kinds of payload: a **hard state** record (term + vote) and an **entry** record (index + term + data). On startup the node replays them in order. A later entry at index *i* replaces whatever was at *i* or after. That's exactly what happened in memory when a conflicting entry was overwritten, so truncations never require rewriting the file.
+This package doesn't know what a payload means. The checksum is what lets it tell a torn write from corruption ([below](#torn-writes-and-corruption)).
+
+### Layer 2: Raft's records (`internal/raft`)
+
+All numbers are little-endian `uint64`.
+
+| Record | Payload | Written when |
+|---|---|---|
+| Hard state | `01 │ term │ votedFor (text)` | The term or the vote changes |
+| Log entry | `02 │ index │ term │ data` | An entry is appended. A leader's no-op has no data. |
+| Snapshot (the `snapshot` file) | `lastIncludedIndex │ lastIncludedTerm │ state` | A snapshot is taken or installed |
+
+The WAL is never edited in place. On startup the node replays it in order, and a later entry at index *i* replaces whatever was at *i* or after. That's exactly what happened in memory when a conflicting entry was overwritten, so truncations never require rewriting the file.
+
+### Layer 3: commands and state (`internal/kv`), as JSON
+
+An entry's `data` is one write:
+
+```json
+{"op":"put","key":"pet","value":"Y2F0","client_id":"8bbd86…","seq":1,"first_pending":1}
+{"op":"delete","key":"pet","client_id":"782f75…","seq":1,"first_pending":1}
+```
+
+Values are bytes, so JSON carries them as base64 (`Y2F0` is `cat`). `client_id`, `seq` and `first_pending` make a retried write apply once ([Client sessions](reads-and-writes.md#client-sessions)). A snapshot's `state` is the whole store, also as JSON: `{"data": {key: base64 value, …}, "sessions": {client_id: {"first_pending": …, "applied": …}}}`.
+
+### A real WAL, decoded
+
+The first bytes of a node's `wal`, framing first, then payload:
+
+```
+0b000000 a2473940 │ 01 0100000000000000 6e31    hard state: term 1, voted for "n1"
+0b000000 bcbd2f18 │ 01 0200000000000000 6e31    term 2, voted for "n1"
+   … terms 3 and 4 the same …                   (n1 kept voting for itself)
+11000000 c49435b6 │ 02 0100000000000000 04…     entry 1, term 4, no data: the new leader's no-op
+```
+
+To look at your own: `od -A d -t x1 data/n1/wal | head` shows the bytes, and `grep -a -o '{"op":[^}]*}' data/n1/wal` lists the commands.
+
+### Why this shape
+
+| Choice | Reason |
+|---|---|
+| Binary framing and Raft headers | Fixed-size fields make checksums and torn-write detection simple |
+| JSON for commands and snapshots | Readable when debugging; the size and speed cost doesn't matter at this scale |
+| One WAL plus one snapshot, not an LSM tree or an on-disk B-tree | All data is in memory; disk only rebuilds it. The cost: data must fit in RAM. |
+
+The storage package's own design notes (`internal/storage/ARCHITECTURE.md`) cover the details.
 
 ## Torn writes and corruption
 
