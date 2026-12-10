@@ -3,14 +3,15 @@
 **Responsibility:** networking. Serves client RPCs (`POST /v1/<Method>`) over HTTP, carries Raft messages between nodes, and forwards client requests from a follower to the leader.
 **Status:** ✅ client RPC handlers, peer messaging, forwarding (`ReadIndex`, `Put`, `Delete`), graceful `Serve`.
 **May import:** `api`, `internal/raft` (message types only) + standard library.
-**Spec:** `docs/api.md` §2 (client RPCs). Peer messages are internal and unversioned beyond `PeerPath`.
+**Spec:** `docs/api.md` §2 (client RPCs). Peer messages are internal and unversioned beyond `PeerPath` and `SnapshotPath`.
 
 ## Files
 
 | File | Contents |
 |---|---|
 | `http.go` | `NewHandler`: one generic `rpc` adapter per `api.KV` method, plus the peer route; error encoding |
-| `peer.go` | `Peers` (a `raft.Sender`): one queue and sender goroutine per peer, batched POSTs to `PeerPath`; `peerHandler` |
+| `peer.go` | `Peers` (a `raft.Sender`): one queue and sender goroutine per peer, batched JSON POSTs to `PeerPath`; `peerHandler` |
+| `snapshot.go` | `SnapshotPath`: `InstallSnapshot` as a binary header plus the raw snapshot bytes; `snapshotHandler` |
 | `forward.go` | `Leader` (served at `/raft/v1/ReadIndex`, `/Put`, `/Delete`) and `Forwarder`, the follower's client for them |
 | `serve.go` | `Serve(ctx, listener, handler)`: runs an `http.Server`, shuts down when `ctx` ends |
 
@@ -23,5 +24,6 @@
 - Errors that aren't `*api.Error` become `INTERNAL`, without leaking internal details to the client.
 - Request bodies are capped at `maxRequestBytes` (largest valid request plus JSON overhead) and unknown JSON fields are rejected.
 - **`Peers.Send` never blocks.** A full queue or a failed POST drops messages; Raft's retries cover it. One slow peer must not delay the others.
-- Messages to one peer are sent in order (one goroutine per peer). Raft doesn't need this for safety, but it avoids needless rejections.
+- Messages to one peer are sent in order (one goroutine per peer), even across `PeerPath` and `SnapshotPath`. Raft doesn't need this for safety, but it avoids needless rejections.
+- **A snapshot is never JSON-encoded or copied to be sent:** it streams after its header. The header carries exactly the fields `InstallSnapshot` uses; a new one needs a new `installSnapshotVersion`.
 - Servers take a `net.Listener` from the caller (tests use port 0) and shut down gracefully when their `context` is cancelled.

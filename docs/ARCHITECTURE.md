@@ -25,7 +25,7 @@ Status markers: ✅ implemented · 🧩 interface/stub only · ⬜ planned.
 | `internal/kv/` | State machine: an in-memory, ordered map (copy-on-write B-tree) that applies committed commands | ✅ |
 | `internal/raft/` | Consensus: leader election, log replication, commit, snapshots, ReadIndex | ✅ |
 | `internal/storage/` | Durability: write-ahead log and snapshot files | ✅ |
-| `internal/transport/` | Networking: HTTP handlers for client RPCs and peer RPCs between nodes | ✅ |
+| `internal/transport/` | Networking: HTTP handlers for client RPCs and peer RPCs between nodes (JSON batches; `InstallSnapshot` as raw bytes) | ✅ |
 
 Package-level rules live in each directory's `CLAUDE.md`.
 
@@ -88,7 +88,7 @@ keyvee put x 5
 keyvee put x 5
   → client.Put → POST /v1/Put           any node
   → server.Put                         a follower forwards it to the leader: POST /raft/v1/Put
-  → raft.Node.Propose                  leader appends the entry to its log
+  → raft.Node.Propose                  leader appends the entry (kv.Command, binary) to its log
   → AppendEntries to followers          transport.Peers, batched HTTP POSTs to /raft/v1/Messages
   → committed once a majority has it    commitIndex advances (§5.3, §5.4.2)
   → applied to kv.Store in log order    on every node, by the raft applier goroutine

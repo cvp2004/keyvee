@@ -49,7 +49,7 @@ flowchart TB
 
 | Package | Job |
 |---|---|
-| `internal/transport` | HTTP: client RPCs at `/v1/<Method>`, peer messages at `/raft/v1/Messages` |
+| `internal/transport` | HTTP: client RPCs at `/v1/<Method>`, peer messages at `/raft/v1/Messages`, snapshots as raw bytes at `/raft/v1/InstallSnapshot` |
 | `internal/server` | Wires everything together and implements the API |
 | `internal/raft` | Consensus: elections, replication, commit, snapshots, ReadIndex |
 | `internal/kv` | The state machine: an ordered map from key to bytes (a copy-on-write B-tree), plus client sessions |

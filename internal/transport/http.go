@@ -15,12 +15,14 @@ const maxRequestBytes = api.MaxKeyLen*6 + (api.MaxValueLen/3+1)*4 + 1<<10
 
 // NewHandler returns an http.Handler that serves every api.KV method at
 // api.Path(method), as specified in docs/api.md §2. If node is not nil, it
-// also takes Raft messages from peers at PeerPath; if leader is not nil, it
-// serves the forwarding endpoints (ReadIndexPath and the others).
+// also takes Raft messages from peers at PeerPath and SnapshotPath; if
+// leader is not nil, it serves the forwarding endpoints (ReadIndexPath and
+// the others).
 func NewHandler(svc api.KV, node Stepper, leader Leader) http.Handler {
 	mux := http.NewServeMux()
 	if node != nil {
 		mux.Handle(PeerPath, peerHandler(node))
+		mux.Handle(SnapshotPath, snapshotHandler(node))
 	}
 	if leader != nil {
 		mux.Handle(ReadIndexPath, rpc(leader.ReadIndex))
