@@ -88,6 +88,19 @@ An entry's `data` is one write:
 
 Values are bytes, so JSON carries them as base64 (`Y2F0` is `cat`). `client_id`, `seq` and `first_pending` make a retried write apply once ([Client sessions](reads-and-writes.md#client-sessions)). A snapshot's `state` is the whole store, also as JSON: `{"data": {key: base64 value, …}, "sessions": {client_id: {"first_pending": …, "applied": …}}}`.
 
+### Binary or serialized? Both, nested
+
+The WAL is a binary file, and each command inside it is JSON. The two binary layers are hand-written byte layouts: every field sits at a fixed position, written with `encoding/binary`. No general-purpose serializer such as `gob` or Protocol Buffers is involved. One `keyvee put pet cat` becomes:
+
+```
+binary framing    │ binary Raft header                │ JSON command, stored as raw bytes
+──────────────────┼───────────────────────────────────┼──────────────────────────────────────
+length │ CRC-32C  │ 02 │ index (8 B) │ term (8 B)     │ {"op":"put","key":"pet","value":"Y2F0",
+4 B    │ 4 B      │ 1 B│             │                │  "client_id":"8bbd86…","seq":1,"first_pending":1}
+```
+
+Raft treats the JSON as an opaque byte slice: it copies the entry's data after its 17-byte header without looking inside. Only `internal/kv` decodes it, when the entry is applied. The hard-state record has no JSON at all: `01`, the term as 8 bytes, then the vote's node ID as raw text bytes.
+
 ### A real WAL, decoded
 
 The first bytes of a node's `wal`, framing first, then payload:
@@ -106,7 +119,7 @@ To look at your own: `od -A d -t x1 data/n1/wal | head` shows the bytes, and `gr
 | Choice | Reason |
 |---|---|
 | Binary framing and Raft headers | Fixed-size fields make checksums and torn-write detection simple |
-| JSON for commands and snapshots | Readable when debugging; the size and speed cost doesn't matter at this scale |
+| JSON for commands and snapshots | Readable when debugging (`grep -a` shows the commands), the same encoding as the client API, and a new optional field doesn't break old records. The costs: values grow about 33% as base64, and field names repeat in every record. Neither matters at this scale; a smaller WAL would encode commands in binary too (length-prefixed key and value). |
 | One WAL plus one snapshot, not an LSM tree or an on-disk B-tree | All data is in memory; disk only rebuilds it. The cost: data must fit in RAM. |
 
 The storage package's own design notes (`internal/storage/ARCHITECTURE.md`) cover the details.
