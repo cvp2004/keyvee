@@ -31,6 +31,45 @@ func TestSnapshotRestoreReplacesState(t *testing.T) {
 	}
 }
 
+func TestRestoreRejectsDamagedSnapshot(t *testing.T) {
+	src := New()
+	applyAll(t, src, put("a", "1", from{"c", 1, 1}), put("b", "2", from{}))
+	snap, err := src.Snapshot()()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range snap {
+		if err := New().Restore(snap[:i]); err == nil {
+			t.Fatalf("Restore(first %d of %d bytes) succeeded, want error", i, len(snap))
+		}
+	}
+	if err := New().Restore(append(snap, 0)); err == nil {
+		t.Fatal("Restore(snapshot + trailing byte) succeeded, want error")
+	}
+	if err := New().Restore(append([]byte{9}, snap[1:]...)); err == nil {
+		t.Fatal("Restore(unknown version) succeeded, want error")
+	}
+}
+
+// Data directories written before the binary encoding hold JSON snapshots.
+func TestRestoreReadsJSONSnapshot(t *testing.T) {
+	s := New()
+	err := s.Restore([]byte(`{"data":{"pet":"Y2F0","empty":""},"sessions":{"c":{"first_pending":1,"applied":{"2":{}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := value(t, s, "pet"); got != "cat" {
+		t.Fatalf("pet = %q, want cat", got)
+	}
+	if got := value(t, s, "empty"); got != "" {
+		t.Fatalf("empty = %q, want empty", got)
+	}
+	applyAll(t, s, put("pet", "dog", from{"c", 2, 1}))
+	if got := value(t, s, "pet"); got != "cat" {
+		t.Fatalf("a retry recorded in the JSON sessions was re-applied: pet = %q", got)
+	}
+}
+
 // A snapshot encodes the state as it was when Snapshot returned, even while
 // writes keep landing during the encode.
 func TestSnapshotIsUnaffectedByLaterWrites(t *testing.T) {

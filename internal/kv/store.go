@@ -49,11 +49,16 @@ func (s *Store) Delete(key string) {
 
 // set stores a copy of value. Caller must hold s.mu.
 func (s *Store) set(key string, value []byte) {
-	// Clone keeps nil as nil; store an empty slice so Get can tell
-	// "present but empty" from "absent".
+	s.data.set(key, ownedCopy(value))
+}
+
+// ownedCopy returns a copy of value for the tree to keep. Clone keeps nil as
+// nil; it returns an empty slice instead, so Get can tell "present but
+// empty" from "absent".
+func ownedCopy(value []byte) []byte {
 	v := bytes.Clone(value)
 	if v == nil {
 		v = []byte{}
 	}
-	s.data.set(key, v)
+	return v
 }
