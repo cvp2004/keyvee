@@ -55,7 +55,7 @@ With that split, the test suite can run five `core`s in one goroutine over a **s
 
 ## Snapshots that stalled every write
 
-**Problem.** Snapshots were taken on the applier goroutine, the one that applies committed writes. Encoding the whole store as JSON takes time proportional to its size, about 50ms at 100,000 keys, and every write waiting to be applied, and every client waiting on it, sat out that pause. Encoding on another goroutine isn't enough on its own: the encoder would read the store while the applier changes it.
+**Problem.** Snapshots were taken on the applier goroutine, the one that applies committed writes. Encoding the whole store takes time proportional to its size (then about 50ms at 100,000 keys, as JSON), and every write waiting to be applied, and every client waiting on it, sat out that pause. Encoding on another goroutine isn't enough on its own: the encoder would read the store while the applier changes it.
 
 **What we did.** We followed etcd: the store keeps its data in an ordered **B-tree with copy-on-write clones** (etcd uses `google/btree`; ours is written from scratch, since the project uses only the standard library). Snapshotting is now two steps:
 
@@ -67,6 +67,16 @@ The clone works because each node records which tree owns it. Cloning gives both
 **How we know it works.** A randomized test runs thousands of inserts and deletes against a plain map at B-tree degree 2, where every split, borrow and merge happens constantly, and checks the tree's invariants after each one. Another changes both a tree and its clone and checks that neither sees the other's changes. As a mutation test, turning copy-on-write off makes that test fail. A Raft test blocks a snapshot's encoding and checks that writes still apply.
 
 **What it doesn't fix.** Writing the encoded snapshot to disk still happens under the node's lock, like every other save. The ordered tree also makes range scans possible, but the API doesn't offer one yet.
+
+## A snapshot twice the size of the data
+
+**Problem.** Snapshots and commands were JSON, so every value was base64 (+33%) and every record repeated its field names. Sending a snapshot to a lagging follower was worse: the peer transport is JSON too, so the snapshot, already base64 inside, was base64'd again. A snapshot of 108 MB of data was 148 MB on disk and 197 MB on the wire, and took over a second to encode.
+
+**What we did.** Hand-written binary for both, the same approach as the WAL framing: a version byte, then uvarint-length-prefixed fields. The snapshot streams straight out of the B-tree in key order, with no intermediate map. `InstallSnapshot` gets its own route, `/raft/v1/InstallSnapshot`, whose body is a small binary header followed by the snapshot's bytes, streamed without a copy. The same snapshot is now 110 MB everywhere and encodes in 0.09 s. Commands shrank too: a typical `put` went from 118 bytes to 50.
+
+**Compatibility.** JSON always starts with `{`, and the binary formats start with version `01`, so the readers tell them apart and still accept the old format. Existing data directories load unchanged, and a WAL can hold both kinds of entries. Tests cover truncation at every byte, trailing bytes, unknown versions, and the old JSON.
+
+**Trade-off.** `grep` no longer finds commands as JSON, and a new field needs a new version byte instead of just appearing.
 
 ## A snapshot that never reached the state machine
 

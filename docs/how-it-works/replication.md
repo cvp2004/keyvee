@@ -33,6 +33,15 @@ Raft replicates **log entries**: the commands themselves. Files and in-memory da
 | The data (the in-memory B-tree) | Not directly | Each node applies the same committed entries in the same order, so the copies stay identical |
 | A snapshot | Only to a follower too far behind | `InstallSnapshot`, when the entries it needs were already compacted away ([Persistence](persistence.md)) |
 
+On the wire, every message goes over HTTP between the nodes' own ports:
+
+| Message | Route | Body |
+|---|---|---|
+| `RequestVote`, `AppendEntries` and their replies | `POST /raft/v1/Messages` | A JSON array of up to 128 messages. Entry data (the binary commands) is base64 inside it. |
+| `InstallSnapshot` | `POST /raft/v1/InstallSnapshot` | Binary: version, sender, receiver, term, read round, last included index and term, then the snapshot's raw bytes. A snapshot is the whole store, so it skips JSON's 33% base64 cost and isn't copied to be sent. |
+
+Messages to one peer still go in order: a batch that contains a snapshot is sent as the messages before it, the snapshot, then the messages after it.
+
 So the WAL files on three nodes are **not byte-for-byte identical**. They can hold uncommitted entries that were later overwritten, or have been compacted at different moments. What Raft guarantees is that the **committed** part of every log is the same, and only committed entries reach the data. A write's full path, client to disk to client, is in [A write, end to end](index.md#a-write-end-to-end).
 
 ## AppendEntries

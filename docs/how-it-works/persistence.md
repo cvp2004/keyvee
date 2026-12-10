@@ -77,29 +77,43 @@ All numbers are little-endian `uint64`.
 
 The WAL is never edited in place. On startup the node replays it in order, and a later entry at index *i* replaces whatever was at *i* or after. That's exactly what happened in memory when a conflicting entry was overwritten, so truncations never require rewriting the file.
 
-### Layer 3: commands and state (`internal/kv`), as JSON
+### Layer 3: commands and state (`internal/kv`)
 
-An entry's `data` is one write:
+Both are hand-written binary too. Lengths and small numbers are **uvarints**: 7 bits per byte, so anything under 128 takes one byte. Each variable-length field is its length as a uvarint, then the raw bytes.
 
-```json
-{"op":"put","key":"pet","value":"Y2F0","client_id":"8bbd86…","seq":1,"first_pending":1}
-{"op":"delete","key":"pet","client_id":"782f75…","seq":1,"first_pending":1}
+An entry's `data` is one write, its fields in this order:
+
+| Field | Encoding |
+|---|---|
+| version | 1 byte: `01` |
+| op | 1 byte: `01` put, `02` delete |
+| key, value, client_id | each a uvarint length, then the bytes |
+| seq, first_pending | each a uvarint |
+
+`client_id`, `seq` and `first_pending` make a retried write apply once ([Client sessions](reads-and-writes.md#client-sessions)).
+
+A snapshot's `state` is the whole store:
+
+```
+version 01 │ key count │ (key, value) × count │ session count │ (client_id, first_pending, applied count, applied seq × count) × count
 ```
 
-Values are bytes, so JSON carries them as base64 (`Y2F0` is `cat`). `client_id`, `seq` and `first_pending` make a retried write apply once ([Client sessions](reads-and-writes.md#client-sessions)). A snapshot's `state` is the whole store, also as JSON: `{"data": {key: base64 value, …}, "sessions": {client_id: {"first_pending": …, "applied": …}}}`.
+Keys are written in ascending order straight from the B-tree, so restoring inserts them in order. Sessions are sorted by `client_id`, so the same state always encodes to the same bytes.
 
-### Binary or serialized? Both, nested
+The first byte is a version, so the format can change later. Logs and snapshots written before the binary format held JSON. It always starts with `{`, never `01`, so the decoder recognizes it and still reads it, and older data directories keep working.
 
-The WAL is a binary file, and each command inside it is JSON. The two binary layers are hand-written byte layouts: every field sits at a fixed position, written with `encoding/binary`. No general-purpose serializer such as `gob` or Protocol Buffers is involved. One `keyvee put pet cat` becomes:
+### Binary all the way down
+
+The WAL is binary at every level, with three nested hand-written layouts: framing, Raft's header, the command. Every field is written with `encoding/binary`; no general-purpose serializer such as `gob` or Protocol Buffers is involved. Each layer reads only its own part: Raft copies the bytes after its 17-byte header without looking at them, and only `internal/kv` decodes the command, when the entry is applied.
+
+One `keyvee put fresh binary`, as it sits in the WAL (67 bytes):
 
 ```
-binary framing    │ binary Raft header                │ JSON command, stored as raw bytes
-──────────────────┼───────────────────────────────────┼──────────────────────────────────────
-length │ CRC-32C  │ 02 │ index (8 B) │ term (8 B)     │ {"op":"put","key":"pet","value":"Y2F0",
-4 B    │ 4 B      │ 1 B│             │                │  "client_id":"8bbd86…","seq":1,"first_pending":1}
+43000000 7731e149 │ 02 0c00000000000000 d000000000000000 │ 01 01 05 fresh 06 binary 20 2202aa6d…5ce3 01 01
+length   CRC-32C  │ entry index 12      term 208         │ v1 put key    value    client_id (32) seq first_pending
 ```
 
-Raft treats the JSON as an opaque byte slice: it copies the entry's data after its 17-byte header without looking inside. Only `internal/kv` decodes it, when the entry is applied. The hard-state record has no JSON at all: `01`, the term as 8 bytes, then the vote's node ID as raw text bytes.
+The command is 50 bytes. The JSON format used before took 118 for the same write: field names in every record, and the value as base64.
 
 ### A real WAL, decoded
 
@@ -112,14 +126,14 @@ The first bytes of a node's `wal`, framing first, then payload:
 11000000 c49435b6 │ 02 0100000000000000 04…     entry 1, term 4, no data: the new leader's no-op
 ```
 
-To look at your own: `od -A d -t x1 data/n1/wal | head` shows the bytes, and `grep -a -o '{"op":[^}]*}' data/n1/wal` lists the commands.
+To look at your own: `od -A d -t x1 data/n1/wal | head` shows the bytes. Keys and values are stored as raw bytes, so `strings data/n1/wal` (or `grep -a`) still finds text ones.
 
 ### Why this shape
 
 | Choice | Reason |
 |---|---|
 | Binary framing and Raft headers | Fixed-size fields make checksums and torn-write detection simple |
-| JSON for commands and snapshots | Readable when debugging (`grep -a` shows the commands), the same encoding as the client API, and a new optional field doesn't break old records. The costs: values grow about 33% as base64, and field names repeat in every record. Neither matters at this scale; a smaller WAL would encode commands in binary too (length-prefixed key and value). |
+| Binary commands and snapshots | Values are stored as they are, not base64 (+33%), and no field names repeat. At 1M keys of 100 bytes, a snapshot is 110 MB instead of 148 MB and encodes in under 0.1 s instead of over 1 s. The cost: the file isn't readable as text, and a new field needs a new version byte instead of just appearing. [Decisions](../decisions.md#binary-records-throughout) has the comparison. |
 | One WAL plus one snapshot, not an LSM tree or an on-disk B-tree | All data is in memory; disk only rebuilds it. The cost: data must fit in RAM. |
 
 The storage package's own design notes (`internal/storage/ARCHITECTURE.md`) cover the details.
@@ -141,10 +155,10 @@ Refusing to start sounds harsh, but silently dropping a record from the middle o
 Without compaction, the log grows forever and restarts replay all of history. Every `SnapshotThreshold` applied entries (default 10,000), the applier:
 
 1. asks the key-value store to **capture** a snapshot, between two applies, so it reflects exactly the entries applied so far;
-2. **encodes** it (the whole state plus client sessions, as JSON) on a separate goroutine, while it carries on applying new entries;
+2. **encodes** it (the whole state plus client sessions, in the binary format above) on a separate goroutine, while it carries on applying new entries;
 3. when encoding finishes, hands it to Raft, which drops every log entry the snapshot covers.
 
-Capturing is cheap because the store keeps its data in a **copy-on-write B-tree**, the same idea as the in-memory index in etcd. Cloning the tree takes constant time: the clone shares every node with the live tree, and the live tree copies a node only the first time a new write changes it. The encoder walks the frozen clone while writes go on. At 100,000 keys, capturing takes about 2 microseconds; encoding takes about 50 milliseconds, which writes used to wait for.
+Capturing is cheap because the store keeps its data in a **copy-on-write B-tree**, the same idea as the in-memory index in etcd. Cloning the tree takes constant time: the clone shares every node with the live tree, and the live tree copies a node only the first time a new write changes it. The encoder walks the frozen clone while writes go on. At 100,000 keys, capturing takes about 2 microseconds, and encoding about 7 milliseconds, which writes don't wait for.
 
 On disk this happens in a crash-safe order:
 
@@ -159,6 +173,8 @@ If a follower was down for a long time, the entries it needs may already be comp
 
 - keeps its entries after the snapshot if its log agrees with the snapshot's last entry,
 - otherwise throws its log away and starts from the snapshot.
+
+The snapshot travels as raw bytes in its own HTTP request (`POST /raft/v1/InstallSnapshot`): a small binary header (sender, term, last included index and term), then the snapshot exactly as it sits on disk. Other Raft messages go as JSON batches, where a snapshot would grow by a third as base64. See [What travels between nodes](replication.md#what-travels-between-nodes).
 
 Snapshots can be large, so while one is in flight the leader **doesn't resend it on every heartbeat**. The follower gets plain heartbeats instead, which keep it from starting an election, and the snapshot is retried only after a full election timeout without a reply.
 

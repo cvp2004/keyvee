@@ -114,9 +114,21 @@ Raft's `StateMachine.Snapshot` returns an encode function instead of bytes. The 
 | An embedded database | Rejected: standard library only, and hides the interesting part |
 | **One WAL, atomically rewritten after each snapshot** | **Chosen**: after a snapshot the remaining log is short, so the rewrite is cheap |
 
-### Binary records for the WAL, JSON for application data
+### Binary records throughout
 
-WAL records are fixed binary layouts with a CRC-32C: compact, quick to scan, and checked for corruption. Commands and snapshots, the parts a human might want to inspect, are JSON. Raft treats both as opaque bytes.
+WAL records are fixed binary layouts with a CRC-32C: compact, quick to scan, and checked for corruption. The commands inside them and the snapshot are hand-written binary too: a version byte, then uvarint-length-prefixed fields. `InstallSnapshot` sends the snapshot's bytes as they are, in its own HTTP request.
+
+Snapshots and commands used to be JSON. That made the store about 37% bigger on disk, because values were base64 and field names repeated in every record. A snapshot sent to a follower was base64'd a second time inside the JSON peer batch, so it reached 1.83× the data's size. Measured with 1M keys and 100-byte values (108 MB raw):
+
+| Option | Size | Encode | Decode | Verdict |
+|---|---|---|---|---|
+| JSON | 148 MB; 197 MB sent | 1.09 s | 1.01 s | Replaced. Readable, but the file is binary-framed anyway. |
+| `gob` | 110 MB | 0.34 s | 0.47 s | Rejected: Go-only, and the format belongs to Go's encoder, not to us |
+| Gzip on top | Depends on the data | +2.4 s | | Deferred: random bytes don't compress; worth measuring on real values |
+| Protobuf, MessagePack | | | | Rejected: standard library only |
+| **Hand-written binary** | **110 MB** | **0.09 s** | **0.05 s** | **Chosen**: the same approach as the WAL framing, and keys stream out of the B-tree already sorted |
+
+The cost: the bytes aren't readable as text, and a new field means a new version byte. Readers still accept the JSON format, which always starts with `{`, so data directories from before the change keep working. Raft messages other than `InstallSnapshot` stay JSON: they are small, and a binary peer protocol is a separate change.
 
 ### Refuse to start on mid-log corruption
 
